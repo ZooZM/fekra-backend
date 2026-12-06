@@ -7,6 +7,7 @@ const OTHER = '8a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 describe('BusinessInfoService', () => {
   let service: BusinessInfoService;
   let repo: Record<string, jest.Mock>;
+  let clients: { forgetCachedClient: jest.Mock };
 
   beforeEach(() => {
     repo = Object.fromEntries(
@@ -15,7 +16,30 @@ describe('BusinessInfoService', () => {
         jest.fn(),
       ]),
     );
-    service = new BusinessInfoService(repo as never);
+    clients = { forgetCachedClient: jest.fn().mockResolvedValue(undefined) };
+    service = new BusinessInfoService(repo as never, clients as never);
+  });
+
+  describe('clearing the client cache', () => {
+    it('clears it after a create, an update and a delete', async () => {
+      repo.create.mockResolvedValue({});
+      repo.update.mockResolvedValue({});
+      repo.delete.mockResolvedValue(undefined);
+      await service.create(CLIENT, { phone: '0100' } as never);
+      await service.update(CLIENT, { phone: '0101' });
+      await service.remove(CLIENT);
+      expect(clients.forgetCachedClient).toHaveBeenCalledTimes(3);
+      for (const [id] of clients.forgetCachedClient.mock.calls)
+        expect(id).toBe(CLIENT);
+    });
+
+    it('does not clear it when the write fails', async () => {
+      repo.update.mockRejectedValue(new Error('database down'));
+      await expect(service.update(CLIENT, { phone: '1' })).rejects.toThrow(
+        'database down',
+      );
+      expect(clients.forgetCachedClient).not.toHaveBeenCalled();
+    });
   });
 
   describe('findByClientId', () => {

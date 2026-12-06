@@ -216,7 +216,7 @@ describe('ClientsRepository token flags (Instagram token)', () => {
     client: Record<string, jest.Mock>;
     $transaction: jest.Mock;
   };
-  let redis: { get: jest.Mock; set: jest.Mock };
+  let redis: { get: jest.Mock; set: jest.Mock; del: jest.Mock };
   let repo: ClientsRepository;
 
   /** Every record the admin endpoints return: flags yes, token values no. */
@@ -234,6 +234,7 @@ describe('ClientsRepository token flags (Instagram token)', () => {
         create: jest.fn().mockResolvedValue(stored),
         findUnique: jest.fn().mockResolvedValue(stored),
         update: jest.fn().mockResolvedValue({ ...stored, name: 'New' }),
+        delete: jest.fn().mockResolvedValue(stored),
       },
       clientActivity: { create: jest.fn().mockResolvedValue({}) },
     };
@@ -250,8 +251,104 @@ describe('ClientsRepository token flags (Instagram token)', () => {
           : Promise.all(arg as Promise<unknown>[]),
       ),
     };
-    redis = { get: jest.fn(), set: jest.fn().mockResolvedValue('OK') };
+    redis = {
+      get: jest.fn(),
+      set: jest.fn().mockResolvedValue('OK'),
+      del: jest.fn().mockResolvedValue(1),
+    };
     repo = new ClientsRepository(prisma as never, redis as never);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  describe('cache clearing', () => {
+    it('update clears the cached rows of the accounts before and after the edit', async () => {
+      tx.client.update.mockResolvedValue({
+        ...stored,
+        name: 'New',
+        instaAccountId: 'ig-1',
+      });
+      await repo.update('c1', { name: 'New' }, 1, actor);
+      expect(redis.del).toHaveBeenCalledTimes(1);
+      expect(redis.del).toHaveBeenCalledWith(
+        'client:account:page-1',
+        'client:workflow:page-1',
+        'client:account:ig-1',
+        'client:workflow:ig-1',
+      );
+    });
+
+    it('update clears nothing when nothing changed or the version is stale', async () => {
+      await repo.update('c1', { name: 'Acme' }, 1, actor); // unchanged
+      tx.clientActivity.findFirst = jest.fn().mockResolvedValue(null);
+      await repo.update('c1', { name: 'New' }, 2, actor); // conflict
+      expect(redis.del).not.toHaveBeenCalled();
+    });
+
+    it('update still succeeds when Redis fails, and logs a warning', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      redis.del.mockRejectedValue(new Error('redis down'));
+      const result = await repo.update('c1', { name: 'New' }, 1, actor);
+      expect(result?.status).toBe('updated');
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Cache clear failed'),
+      );
+    });
+
+    it('delete clears the cached rows of the deleted client', async () => {
+      await expect(repo.delete('c1', actor)).resolves.toBe(true);
+      expect(tx.client.findUnique).toHaveBeenCalledWith({
+        where: { id: 'c1' },
+        select: { name: true, fbPageId: true, instaAccountId: true },
+      });
+      expect(redis.del).toHaveBeenCalledWith(
+        'client:account:page-1',
+        'client:workflow:page-1',
+      );
+    });
+
+    it('forgetCachedClient clears the cached rows of both accounts of a client', async () => {
+      prisma.client.findUnique.mockResolvedValue({
+        fbPageId: 'page-1',
+        instaAccountId: 'ig-1',
+      });
+      await repo.forgetCachedClient('c1');
+      expect(prisma.client.findUnique).toHaveBeenCalledWith({
+        where: { id: 'c1' },
+        select: { fbPageId: true, instaAccountId: true },
+      });
+      expect(redis.del).toHaveBeenCalledWith(
+        'client:account:page-1',
+        'client:workflow:page-1',
+        'client:account:ig-1',
+        'client:workflow:ig-1',
+      );
+    });
+
+    it('forgetCachedClient does nothing for an unknown client or one with no account', async () => {
+      prisma.client.findUnique.mockResolvedValue(null);
+      await repo.forgetCachedClient('missing');
+      prisma.client.findUnique.mockResolvedValue({
+        fbPageId: null,
+        instaAccountId: null,
+      });
+      await repo.forgetCachedClient('c1');
+      expect(redis.del).not.toHaveBeenCalled();
+    });
+
+    it('forgetCachedClient never throws, even when the database fails', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      prisma.client.findUnique.mockRejectedValue(new Error('database down'));
+      await expect(repo.forgetCachedClient('c1')).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Cache clear failed for client c1'),
+      );
+    });
+
+    it('delete clears nothing when the client does not exist', async () => {
+      tx.client.findUnique.mockResolvedValue(null);
+      await expect(repo.delete('c1', actor)).resolves.toBe(false);
+      expect(redis.del).not.toHaveBeenCalled();
+    });
   });
 
   it('findAll reads the tokens only to report which are set', async () => {

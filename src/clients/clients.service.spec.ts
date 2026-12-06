@@ -25,6 +25,7 @@ describe('ClientsService', () => {
         'setInstaAccessToken',
         'getInstaAccessToken',
         'recordReplyRunActivity',
+        'forgetCachedClient',
       ].map((name) => [name, jest.fn()]),
     );
     repo.findMetaAccountConflict.mockResolvedValue(null);
@@ -394,6 +395,12 @@ describe('ClientsService', () => {
     await expect(service.getClientDataForWorkFlow('c1')).resolves.toBe(
       workflow,
     );
+  });
+
+  it('delegates clearing the cached client data to the repository', async () => {
+    repo.forgetCachedClient.mockResolvedValue(undefined);
+    await service.forgetCachedClient('c1');
+    expect(repo.forgetCachedClient).toHaveBeenCalledWith('c1');
   });
 
   describe('ownsAccount (feature 004)', () => {

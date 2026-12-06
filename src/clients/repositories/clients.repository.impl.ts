@@ -138,7 +138,10 @@ export class ClientsRepository implements IClientsRepository {
     expectedVersion: number,
     actor: ClientActor,
   ): Promise<ClientUpdateResult | null> {
-    return this.prisma.$transaction(async (tx) => {
+    // the Meta accounts before and after the edit, whose cached copies are now stale
+    let accountIds: (string | null)[] = [];
+    const result = await this.prisma.$transaction(
+      async (tx): Promise<ClientUpdateResult | null> => {
       const current = await tx.client.findUnique({
         where: { id },
         omit: WITH_TOKENS,
@@ -179,8 +182,18 @@ export class ClientsRepository implements IClientsRepository {
         actor,
         changedFields: fields,
       });
+      accountIds = [
+        current.fbPageId,
+        current.instaAccountId,
+        row.fbPageId,
+        row.instaAccountId,
+      ];
       return { status: 'updated', record: toClientAdminRecord(row) };
-    });
+      },
+    );
+    // after the commit, so a read in between can't put the old row back in the cache
+    if (result?.status === 'updated') await this.forgetAccounts(accountIds);
+    return result;
   }
 
   async findMetaAccountConflict(
@@ -379,10 +392,11 @@ export class ClientsRepository implements IClientsRepository {
   }
 
   async delete(id: string, actor: ClientActor): Promise<boolean> {
-    return this.prisma.$transaction(async (tx) => {
+    let accountIds: (string | null)[] = [];
+    const deleted = await this.prisma.$transaction(async (tx) => {
       const client = await tx.client.findUnique({
         where: { id },
-        select: { name: true },
+        select: { name: true, fbPageId: true, instaAccountId: true },
       });
       if (!client) return false;
       await tx.client.delete({ where: { id } });
@@ -393,8 +407,49 @@ export class ClientsRepository implements IClientsRepository {
         actor,
       });
       this.logger.debug(`delete(${id})`);
+      accountIds = [client.fbPageId, client.instaAccountId];
       return true;
     });
+    // a cached copy would keep answering the deleted client's comments for up to 30 minutes
+    if (deleted) await this.forgetAccounts(accountIds);
+    return deleted;
+  }
+
+  async forgetCachedClient(clientId: string): Promise<void> {
+    let row: { fbPageId: string | null; instaAccountId: string | null } | null;
+    try {
+      row = await this.prisma.client.findUnique({
+        where: { id: clientId },
+        select: { fbPageId: true, instaAccountId: true },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Cache clear failed for client ${clientId}: ${(err as Error).message}`,
+      );
+      return;
+    }
+    if (row) await this.forgetAccounts([row.fbPageId, row.instaAccountId]);
+  }
+
+  /**
+   * Drops the cached client rows of these Meta accounts, so the next webhook reads the saved
+   * state. The database write already succeeded, so a Redis failure is logged, not thrown:
+   * the entries then expire on their own (30 minutes).
+   */
+  private async forgetAccounts(accountIds: (string | null)[]): Promise<void> {
+    const ids = [...new Set(accountIds.filter((a): a is string => !!a))];
+    if (ids.length === 0) return;
+    const keys = ids.flatMap((a) => [
+      `client:account:${a}`,
+      `client:workflow:${a}`,
+    ]);
+    try {
+      await this.redis.del(...keys);
+    } catch (err) {
+      this.logger.warn(
+        `Cache clear failed for accounts ${ids.join(', ')}: ${(err as Error).message}`,
+      );
+    }
   }
 
   /** Who changed the client last, for the "someone else changed this" message. */

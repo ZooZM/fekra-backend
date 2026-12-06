@@ -9,6 +9,7 @@ describe('ServicesService', () => {
   let service: ServicesService;
   let repo: Record<string, jest.Mock>;
   let offers: { findById: jest.Mock };
+  let clients: { forgetCachedClient: jest.Mock };
 
   const fieldErrors = async (promise: Promise<unknown>) => {
     const error = (await promise.catch((e: unknown) => e)) as {
@@ -34,7 +35,42 @@ describe('ServicesService', () => {
     offers = {
       findById: jest.fn().mockResolvedValue({ id: OFFER, clientId: CLIENT_A }),
     };
-    service = new ServicesService(repo as never, offers as never);
+    clients = { forgetCachedClient: jest.fn().mockResolvedValue(undefined) };
+    service = new ServicesService(
+      repo as never,
+      offers as never,
+      clients as never,
+    );
+  });
+
+  describe('clearing the client cache', () => {
+    it('clears it after a create, an update and a delete', async () => {
+      repo.create.mockResolvedValue({ id: 's1', clientId: CLIENT_A });
+      repo.update.mockResolvedValue({});
+      await service.create({ clientId: CLIENT_A, name: 'Cut' } as never);
+      await service.update('s1', { name: 'x' } as never);
+      await service.remove('s1');
+      expect(clients.forgetCachedClient).toHaveBeenCalledTimes(3);
+      for (const [id] of clients.forgetCachedClient.mock.calls)
+        expect(id).toBe(CLIENT_A);
+    });
+
+    it('does not clear it when the write fails', async () => {
+      repo.update.mockRejectedValue(new Error('database down'));
+      await expect(
+        service.update('s1', { name: 'x' } as never),
+      ).rejects.toThrow('database down');
+      expect(clients.forgetCachedClient).not.toHaveBeenCalled();
+    });
+
+    it('answers not found when deleting a service that does not exist', async () => {
+      repo.findById.mockResolvedValue(null);
+      await expect(service.remove('missing')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(repo.delete).not.toHaveBeenCalled();
+      expect(clients.forgetCachedClient).not.toHaveBeenCalled();
+    });
   });
 
   it('passes create and update data while preserving variants', async () => {
