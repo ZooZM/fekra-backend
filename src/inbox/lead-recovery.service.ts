@@ -24,7 +24,6 @@ const RECOVERY_INTERVAL_MS = 2 * 24 * 60 * 60 * 1000;
 const FIRST_RUN_DELAY_MS = 60_000;
 const RECOVERY_PAGE_SIZE = 100;
 const LOCK_TTL_SECONDS = 2 * 24 * 60 * 60;
-const HISTORY_LIMIT = 10;
 
 /** Replays the latest exchange for leads whose data has not changed in 24 hours. */
 @Injectable()

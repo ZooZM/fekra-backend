@@ -73,6 +73,7 @@ export class ConversationsRepository implements IConversationsRepository {
     senderId: string,
     receiverId: string,
     platform: Platform,
+    limit: number,
   ): Promise<MessageReply[]> {
     const chat = await this.prisma.chat.findFirst({
       where: {
@@ -91,7 +92,7 @@ export class ConversationsRepository implements IConversationsRepository {
     const messages = await this.prisma.messageReply.findMany({
       where: { chatId: chat.id },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 10,
+      take: limit,
     });
 
     return messages.reverse();

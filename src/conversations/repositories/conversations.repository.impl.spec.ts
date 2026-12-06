@@ -134,7 +134,7 @@ describe('ConversationsRepository (feature 003)', () => {
   });
 
   describe('findLastMessagesByIdForWorkflow', () => {
-    it('returns the ten newest messages in chronological order', async () => {
+    it('returns the newest messages, up to the limit, in chronological order', async () => {
       prisma.chat.findFirst.mockResolvedValue({ id: 'chat-1' });
       const newestFirst = [
         { id: 'message-2', message: 'second' },
@@ -147,6 +147,7 @@ describe('ConversationsRepository (feature 003)', () => {
           'customer-1',
           'page-1',
           'facebook',
+          25,
         ),
       ).resolves.toEqual([...newestFirst].reverse());
 
@@ -161,7 +162,7 @@ describe('ConversationsRepository (feature 003)', () => {
       expect(prisma.messageReply.findMany).toHaveBeenCalledWith({
         where: { chatId: 'chat-1' },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 10,
+        take: 25,
       });
     });
 
@@ -173,6 +174,7 @@ describe('ConversationsRepository (feature 003)', () => {
           'customer-1',
           'page-1',
           'instagram',
+          10,
         ),
       ).resolves.toEqual([]);
       expect(prisma.messageReply.findMany).not.toHaveBeenCalled();
