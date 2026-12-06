@@ -57,7 +57,39 @@ describe('ConversationsService', () => {
       ].map((method) => [method, jest.fn()]),
     );
     repo.lastExchanges.mockResolvedValue(new Map());
-    service = new ConversationsService(repo as never);
+    service = new ConversationsService(repo as never, config());
+  });
+
+  /** A ConfigService stub holding only WORKFLOW_HISTORY_LIMIT. */
+  const config = (limit?: string | number) =>
+    ({ get: jest.fn(() => limit) }) as never;
+
+  describe('WORKFLOW_HISTORY_LIMIT', () => {
+    const historyLimit = async (svc: ConversationsService) => {
+      repo.findLastMessagesByIdForWorkflow.mockResolvedValue([]);
+      await svc.findLastMessagesByIdForWorkflow('c', 'p', 'facebook');
+      return repo.findLastMessagesByIdForWorkflow.mock.calls.at(-1)?.[3];
+    };
+
+    it.each([
+      ['not set', undefined, 10],
+      ['empty', '', 10],
+      ['set', '25', 25],
+      ['the maximum', 100, 100],
+    ])('uses the right limit when %s', async (_label, value, expected) => {
+      await expect(
+        historyLimit(new ConversationsService(repo as never, config(value))),
+      ).resolves.toBe(expected);
+    });
+
+    it.each(['0', '-1', '2.5', 'ten', '101'])(
+      'refuses %s at construction',
+      (value) => {
+        expect(
+          () => new ConversationsService(repo as never, config(value)),
+        ).toThrow('WORKFLOW_HISTORY_LIMIT must be an integer from 1 to 100');
+      },
+    );
   });
 
   describe('listing and reading', () => {
@@ -193,6 +225,7 @@ describe('ConversationsService', () => {
         'customer-1',
         'page-1',
         'facebook',
+        10,
       );
     });
     afterEach(() => jest.useRealTimers());

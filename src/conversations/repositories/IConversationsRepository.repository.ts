@@ -29,10 +29,12 @@ export interface IConversationsRepository {
   ): Promise<ChatRowWithClient | null>;
   /** The newest exchange of each chat (message and reply cut to 200 characters). */
   lastExchanges(chatIds: string[]): Promise<Map<string, LastExchange>>;
+  /** The `limit` newest messages of the chat, oldest first. Empty when there is no chat. */
   findLastMessagesByIdForWorkflow(
     senderId: string,
     receiverId: string,
     platform: Platform,
+    limit: number,
   ): Promise<MessageReply[]>;
   findMessages(
     chatId: string,

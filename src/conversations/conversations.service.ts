@@ -35,15 +35,40 @@ import {
   RecentExchangesQuery,
 } from './types/chat.types';
 import { Platform } from '@app/inbox/inbox.types';
+import { ConfigService } from '@nestjs/config';
+
+/** Messages of chat history sent to the n8n workflow, when WORKFLOW_HISTORY_LIMIT is not set. */
+const DEFAULT_WORKFLOW_HISTORY_LIMIT = 10;
+const MAX_WORKFLOW_HISTORY_LIMIT = 100;
 
 @Injectable()
 export class ConversationsService {
   private readonly logger = new Logger(ConversationsService.name);
+  private readonly workflowHistoryLimit: number;
 
   constructor(
     @Inject(CONVERSATIONS_REPOSITORY)
     private readonly repo: IConversationsRepository,
-  ) {}
+    config: ConfigService,
+  ) {
+    // a bad value fails at boot, not on the first message
+    const raw = config.get<string | number>('WORKFLOW_HISTORY_LIMIT');
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+      this.workflowHistoryLimit = DEFAULT_WORKFLOW_HISTORY_LIMIT;
+    } else {
+      const limit = Number(raw);
+      if (
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > MAX_WORKFLOW_HISTORY_LIMIT
+      ) {
+        throw new Error(
+          `WORKFLOW_HISTORY_LIMIT must be an integer from 1 to ${MAX_WORKFLOW_HISTORY_LIMIT}`,
+        );
+      }
+      this.workflowHistoryLimit = limit;
+    }
+  }
 
   async findAll(
     query: QueryChatInput,
@@ -78,6 +103,7 @@ export class ConversationsService {
       senderId,
       receiverId,
       platform,
+      this.workflowHistoryLimit,
     );
   }
 
