@@ -184,6 +184,141 @@ describe('ClientsService', () => {
         );
       },
     );
+
+    describe('business keywords (feature 005)', () => {
+      const stored = [
+        { keyword: 'X12', category: 'inquiry' },
+        { keyword: 'فكره', category: 'inquiry' },
+        { keyword: 'منافس', category: 'spam' },
+      ];
+      const config = { enabled: true, likes_enabled: false };
+
+      beforeEach(() => {
+        repo.update.mockResolvedValue({
+          status: 'updated',
+          record: { id: 'c1' },
+        });
+      });
+
+      it('keeps the stored keywords, in order, when the config omits them', async () => {
+        repo.findById.mockResolvedValue({
+          version: 3,
+          commentReplyConfig: { ...config, business_keywords: stored },
+        });
+        await service.update(
+          'c1',
+          { commentReplyConfig: config, version: 3 } as never,
+          actor,
+        );
+        expect(repo.update).toHaveBeenCalledWith(
+          'c1',
+          { commentReplyConfig: { ...config, business_keywords: stored } },
+          3,
+          actor,
+        );
+      });
+
+      it('clears the keywords when the config sends an empty list', async () => {
+        const body = { ...config, business_keywords: [] };
+        await service.update(
+          'c1',
+          { commentReplyConfig: body, version: 3 } as never,
+          actor,
+        );
+        expect(repo.findById).not.toHaveBeenCalled();
+        expect(repo.update).toHaveBeenCalledWith(
+          'c1',
+          { commentReplyConfig: body },
+          3,
+          actor,
+        );
+      });
+
+      it('replaces the keywords with a new list', async () => {
+        const body = {
+          ...config,
+          business_keywords: [{ keyword: 'new', category: 'spam' }],
+        };
+        await service.update(
+          'c1',
+          { commentReplyConfig: body, version: 3 } as never,
+          actor,
+        );
+        expect(repo.findById).not.toHaveBeenCalled();
+        expect(repo.update).toHaveBeenCalledWith(
+          'c1',
+          { commentReplyConfig: body },
+          3,
+          actor,
+        );
+      });
+
+      it('does not merge when the stored version differs, and the conflict still surfaces', async () => {
+        repo.findById.mockResolvedValue({
+          version: 4,
+          commentReplyConfig: { ...config, business_keywords: stored },
+        });
+        repo.update.mockResolvedValue({
+          status: 'conflict',
+          currentVersion: 4,
+          updatedAt: new Date(),
+          updatedBy: null,
+        });
+        const error = await service
+          .update(
+            'c1',
+            { commentReplyConfig: config, version: 3 } as never,
+            actor,
+          )
+          .catch((e: unknown) => e);
+        expect(repo.update).toHaveBeenCalledWith(
+          'c1',
+          { commentReplyConfig: config },
+          3,
+          actor,
+        );
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({
+          errorCode: 'CLIENT_VERSION_CONFLICT',
+        });
+      });
+
+      it('does not read the client when there is no commentReplyConfig', async () => {
+        await service.update('c1', { name: 'New', version: 3 }, actor);
+        expect(repo.findById).not.toHaveBeenCalled();
+      });
+
+      it('adds no business_keywords key when the stored client has none', async () => {
+        repo.findById.mockResolvedValue({
+          version: 3,
+          commentReplyConfig: config,
+        });
+        await service.update(
+          'c1',
+          { commentReplyConfig: config, version: 3 } as never,
+          actor,
+        );
+        const [, data] = repo.update.mock.calls[0] as [
+          string,
+          { commentReplyConfig: Record<string, unknown> },
+        ];
+        expect(data.commentReplyConfig).toEqual(config);
+        expect(data.commentReplyConfig).not.toHaveProperty('business_keywords');
+      });
+
+      it('still calls the repository, which answers 404, when the client is gone', async () => {
+        repo.findById.mockResolvedValue(null);
+        repo.update.mockResolvedValue(null);
+        await expect(
+          service.update(
+            'c1',
+            { commentReplyConfig: config, version: 3 } as never,
+            actor,
+          ),
+        ).rejects.toBeInstanceOf(NotFoundException);
+        expect(repo.update).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 
   describe('remove', () => {
