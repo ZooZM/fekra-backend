@@ -142,53 +142,53 @@ export class ClientsRepository implements IClientsRepository {
     let accountIds: (string | null)[] = [];
     const result = await this.prisma.$transaction(
       async (tx): Promise<ClientUpdateResult | null> => {
-      const current = await tx.client.findUnique({
-        where: { id },
-        omit: WITH_TOKENS,
-      });
-      if (!current) return null;
-      if (current.version !== expectedVersion) {
-        return this.conflict(tx, current);
-      }
-
-      const fields = changedFields(current, data);
-      if (fields.length === 0) {
-        return { status: 'unchanged', record: toClientAdminRecord(current) };
-      }
-
-      // the version in the where clause makes this a compare-and-swap: a concurrent save
-      // that slipped in after the read above leaves no row to update (P2025)
-      let row: Client;
-      try {
-        row = await tx.client.update({
-          where: { id, version: expectedVersion },
-          data: { ...data, version: { increment: 1 } },
+        const current = await tx.client.findUnique({
+          where: { id },
           omit: WITH_TOKENS,
         });
-      } catch (e) {
-        if (
-          e instanceof Prisma.PrismaClientKnownRequestError &&
-          e.code === 'P2025'
-        ) {
-          const latest = await tx.client.findUnique({ where: { id } });
-          return latest ? this.conflict(tx, latest) : null;
+        if (!current) return null;
+        if (current.version !== expectedVersion) {
+          return this.conflict(tx, current);
         }
-        throw e;
-      }
-      await this.recordActivity(tx, {
-        action: 'UPDATED',
-        clientId: id,
-        clientName: row.name,
-        actor,
-        changedFields: fields,
-      });
-      accountIds = [
-        current.fbPageId,
-        current.instaAccountId,
-        row.fbPageId,
-        row.instaAccountId,
-      ];
-      return { status: 'updated', record: toClientAdminRecord(row) };
+
+        const fields = changedFields(current, data);
+        if (fields.length === 0) {
+          return { status: 'unchanged', record: toClientAdminRecord(current) };
+        }
+
+        // the version in the where clause makes this a compare-and-swap: a concurrent save
+        // that slipped in after the read above leaves no row to update (P2025)
+        let row: Client;
+        try {
+          row = await tx.client.update({
+            where: { id, version: expectedVersion },
+            data: { ...data, version: { increment: 1 } },
+            omit: WITH_TOKENS,
+          });
+        } catch (e) {
+          if (
+            e instanceof Prisma.PrismaClientKnownRequestError &&
+            e.code === 'P2025'
+          ) {
+            const latest = await tx.client.findUnique({ where: { id } });
+            return latest ? this.conflict(tx, latest) : null;
+          }
+          throw e;
+        }
+        await this.recordActivity(tx, {
+          action: 'UPDATED',
+          clientId: id,
+          clientName: row.name,
+          actor,
+          changedFields: fields,
+        });
+        accountIds = [
+          current.fbPageId,
+          current.instaAccountId,
+          row.fbPageId,
+          row.instaAccountId,
+        ];
+        return { status: 'updated', record: toClientAdminRecord(row) };
       },
     );
     // after the commit, so a read in between can't put the old row back in the cache
