@@ -12,6 +12,7 @@ export function toCommentRecord(row: CommentRowWithClient): CommentRecord {
     reason: row.reason,
     decisionBasis: row.decisionBasis,
     decisionModel: row.decisionModel,
+    matchedKeyword: row.matchedKeyword,
     createdAt: row.createdAt,
   };
 }

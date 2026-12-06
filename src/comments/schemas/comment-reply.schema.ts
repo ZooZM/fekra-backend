@@ -31,6 +31,9 @@ export const SaveCommentReplySchema = z.strictObject({
     .enum(['RULES', 'AI_MODEL', 'SAFE_FALLBACK', 'UNKNOWN'])
     .default('UNKNOWN'),
   decisionModel: z.string().trim().min(1).max(100).nullish(),
+  // The client's business keyword that decided the label, as the client stored it (feature 005).
+  // Absent or null for every other decision.
+  matchedKeyword: z.string().trim().min(1).max(100).nullish(),
 });
 
 // The `update` branch of the upsert: the label, the reason and how it was decided can change
@@ -39,6 +42,7 @@ export const ReclassifyCommentSchema = SaveCommentReplySchema.pick({
   reason: true,
   decisionBasis: true,
   decisionModel: true,
+  matchedKeyword: true,
 });
 
 // ── Read: GET /comment-replies ──
@@ -83,6 +87,7 @@ export const CommentRecordSchema = z.object({
   reason: z.string(),
   decisionBasis: z.enum(['RULES', 'AI_MODEL', 'SAFE_FALLBACK', 'UNKNOWN']),
   decisionModel: z.string().nullable(),
+  matchedKeyword: z.string().nullable(),
   createdAt: z.iso.datetime(),
 });
 

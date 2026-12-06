@@ -39,7 +39,31 @@ describe('CommentClassifierService', () => {
       expect(service.classify(text, keywords)).toEqual({
         type,
         reason: `business keyword "${keyword}"`,
+        keyword, // exactly as stored, whatever the comment's case
       });
+    });
+
+    it('reports no keyword from any other rule', () => {
+      for (const text of [
+        'سعر كام',
+        'http://spam.example.com',
+        'you stupid',
+        'مش عارف',
+        'جميل',
+        'random words here',
+      ]) {
+        expect(service.classify(text, keywords)).not.toHaveProperty('keyword');
+        expect(service.classify(text)).not.toHaveProperty('keyword');
+      }
+    });
+
+    it('reports no keyword when a link or a built-in insult beats a business keyword', () => {
+      const link = service.classify('X12 http://spam.example.com', keywords);
+      expect(link.type).toBe('spam');
+      expect(link).not.toHaveProperty('keyword');
+      const insult = service.classify('X12 يا حمار', keywords);
+      expect(insult.type).toBe('insult');
+      expect(insult).not.toHaveProperty('keyword');
     });
 
     it.each([

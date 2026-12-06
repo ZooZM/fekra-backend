@@ -1445,6 +1445,12 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                   "type": "string"
                 },
+                "matchedKeyword": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "platform": {
                   "enum": [
                     "FACEBOOK",
@@ -1467,6 +1473,7 @@
                 "reason",
                 "decisionBasis",
                 "decisionModel",
+                "matchedKeyword",
                 "createdAt"
               ],
               "type": "object"
@@ -4493,6 +4500,7 @@
         ]
       },
       "patch": {
+        "description": "`commentReplyConfig` replaces the stored object, except for `business_keywords`: omitted keeps the stored keywords, `[]` clears them, a list replaces them in the given order. The keywords are kept only when `version` matches; otherwise the save fails with 409 CLIENT_VERSION_CONFLICT.",
         "operationId": "ClientsController_update",
         "parameters": [
           {
@@ -4528,6 +4536,7 @@
             "description": ""
           }
         },
+        "summary": "Update a client",
         "tags": [
           "Clients"
         ]

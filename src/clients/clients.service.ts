@@ -27,6 +27,8 @@ import { randomUUID } from 'crypto';
 import { Platform } from '@app/generated/prisma/client';
 import { QueryClientInput } from './schemas/query-client.schema';
 
+type UpdateData = Omit<UpdateClientInput, 'version'>;
+
 /**
  * The Instagram token's AAD: the row id plus the column, so it can't be copied into the Page
  * token column of the same row (or the other way round) and still decrypt.
@@ -84,7 +86,12 @@ export class ClientsService {
     const { version, ...data } = input;
     await this.assertAccountsFree(data, id);
     await this.assertChatService(id, data);
-    const result = await this.repo.update(id, data, version, actor);
+    const result = await this.repo.update(
+      id,
+      await this.keepStoredKeywords(id, data, version),
+      version,
+      actor,
+    );
     if (!result) throw new NotFoundException('Client not found');
     if (result.status === 'conflict') {
       const { currentVersion, updatedAt, updatedBy } = result;
@@ -217,6 +224,32 @@ export class ClientsService {
     }
     const token = await this.getAccessToken(clientId);
     return token ? { token, api: 'facebook' } : null;
+  }
+
+  /**
+   * A `commentReplyConfig` that leaves out `business_keywords` keeps the stored list: the field
+   * omitted means "not part of this edit", `[]` clears it, and a list replaces it (feature 005).
+   * Forms that don't manage keywords rebuild the config without them, and would otherwise erase
+   * them on every save.
+   *
+   * Race-free: the repository writes only while the row is still at `version`. So when the
+   * version read here equals the submitted one, the row read is exactly the row replaced. When
+   * the versions differ no merge is made, and the repository refuses the save (409) anyway.
+   */
+  private async keepStoredKeywords<T extends UpdateData>(
+    id: string,
+    data: T,
+    version: number,
+  ): Promise<T> {
+    const config = data.commentReplyConfig;
+    if (!config || config.business_keywords !== undefined) return data;
+    const current = await this.repo.findById(id);
+    const stored = current?.commentReplyConfig.business_keywords;
+    if (!current || current.version !== version || !stored) return data;
+    return {
+      ...data,
+      commentReplyConfig: { ...config, business_keywords: stored },
+    };
   }
 
   /**

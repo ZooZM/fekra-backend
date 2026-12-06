@@ -119,6 +119,43 @@ describe('writing a classified comment', () => {
     ).toBe(false);
   });
 
+  it('accepts a matched keyword (trimmed), null, or none', () => {
+    expect(
+      SaveCommentReplySchema.parse({ ...base, matchedKeyword: '  X12 ' })
+        .matchedKeyword,
+    ).toBe('X12');
+    expect(
+      SaveCommentReplySchema.parse({ ...base, matchedKeyword: null })
+        .matchedKeyword,
+    ).toBeNull();
+    expect(SaveCommentReplySchema.parse(base).matchedKeyword).toBeUndefined();
+  });
+
+  it('rejects an empty matched keyword and one over 100 characters', () => {
+    for (const matchedKeyword of ['', '   ', 'k'.repeat(101)]) {
+      expect(
+        SaveCommentReplySchema.safeParse({ ...base, matchedKeyword }).success,
+      ).toBe(false);
+    }
+    expect(
+      SaveCommentReplySchema.safeParse({
+        ...base,
+        matchedKeyword: 'k'.repeat(100),
+      }).success,
+    ).toBe(true);
+  });
+
+  it('lets a re-classification carry the matched keyword', () => {
+    expect(
+      ReclassifyCommentSchema.parse({
+        classification: 'inquiry',
+        reason: 'business keyword "X12"',
+        decisionBasis: 'RULES',
+        matchedKeyword: 'X12',
+      }).matchedKeyword,
+    ).toBe('X12');
+  });
+
   it('rejects a basis that is not in the enum', () => {
     expect(
       SaveCommentReplySchema.safeParse({ ...base, decisionBasis: 'GUESS' })

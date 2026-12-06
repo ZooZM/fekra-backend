@@ -665,4 +665,76 @@ describe('Clients admin API (e2e)', () => {
       ).expect(422);
     });
   });
+
+  describe('business keywords on update (feature 005)', () => {
+    const keywords = [
+      { keyword: 'X12', category: 'inquiry' },
+      { keyword: 'فكره', category: 'inquiry' },
+      { keyword: 'منافس', category: 'spam' },
+    ];
+    const config = (extra: Body = {}): Body => ({
+      enabled: true,
+      likes_enabled: false,
+      inquiry_can_dm: ['Sent you a message'],
+      inquiry_can_not_dm: ['Please call us'],
+      engagement: ['Thank you'],
+      ...extra,
+    });
+    const keywordsOf = async (id: string) =>
+      (
+        (await get(`/clients/${id}`).expect(200)).body as {
+          commentReplyConfig: { business_keywords?: unknown };
+        }
+      ).commentReplyConfig.business_keywords;
+
+    let id: string;
+    let version: number;
+
+    beforeEach(async () => {
+      const created = await post('/clients', valid({ name: 'Keywords' }));
+      id = (created.body as { id: string }).id;
+      const saved = await patch(`/clients/${id}`, {
+        version: 1,
+        commentReplyConfig: config({ business_keywords: keywords }),
+      }).expect(200);
+      version = (saved.body as { version: number }).version;
+    });
+
+    it('keeps the stored keywords, in order, when the config omits them', async () => {
+      const res = await patch(`/clients/${id}`, {
+        version,
+        commentReplyConfig: config({ likes_enabled: true }),
+      }).expect(200);
+      expect(res.body).toMatchObject({
+        commentReplyConfig: { likes_enabled: true },
+      });
+      expect(await keywordsOf(id)).toEqual(keywords);
+    });
+
+    it('clears them when the config sends an empty list', async () => {
+      await patch(`/clients/${id}`, {
+        version,
+        commentReplyConfig: config({ business_keywords: [] }),
+      }).expect(200);
+      expect(await keywordsOf(id)).toEqual([]);
+    });
+
+    it('replaces them with a new list', async () => {
+      const next = [{ keyword: 'سعر', category: 'inquiry' }];
+      await patch(`/clients/${id}`, {
+        version,
+        commentReplyConfig: config({ business_keywords: next }),
+      }).expect(200);
+      expect(await keywordsOf(id)).toEqual(next);
+    });
+
+    it('refuses a stale version with 409 and leaves the keywords unchanged', async () => {
+      const res = await patch(`/clients/${id}`, {
+        version: version - 1,
+        commentReplyConfig: config({ likes_enabled: true }),
+      }).expect(409);
+      expect(res.body).toMatchObject({ errorCode: 'CLIENT_VERSION_CONFLICT' });
+      expect(await keywordsOf(id)).toEqual(keywords);
+    });
+  });
 });

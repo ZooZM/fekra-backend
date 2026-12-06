@@ -307,10 +307,14 @@ export class PriorityInboxService implements OnModuleInit, OnModuleDestroy {
         }
 
         // 1) free keyword rules; 2) only if they can't decide, ask the LLM
-        let { type, reason, retryable } = this.commentClassifier.classify(
+        const rules = this.commentClassifier.classify(
           item.text,
           client.commentReplyConfig.business_keywords,
         );
+        let { type, reason, retryable } = rules;
+        // The business keyword that decided it: only the rules can say, so the LLM and fallback
+        // paths below reset it
+        let matchedKeyword: string | null = rules.keyword ?? null;
         // How the label was decided, stored with the comment so the model can be judged later
         let decisionBasis: CommentDecisionBasis = 'RULES';
         let decisionModel: string | null = null;
@@ -320,6 +324,7 @@ export class PriorityInboxService implements OnModuleInit, OnModuleDestroy {
             client,
           );
           ({ type, reason, retryable } = llm);
+          matchedKeyword = null;
           // an answer without a model name did not come from a model call (empty comment)
           if (llm.model) {
             decisionBasis = 'AI_MODEL';
@@ -335,6 +340,7 @@ export class PriorityInboxService implements OnModuleInit, OnModuleDestroy {
           reason = `${reason}, fallback to spam`;
           decisionBasis = 'SAFE_FALLBACK';
           decisionModel = null;
+          matchedKeyword = null;
         }
         this.logger.debug(`Comment ${item.id} → ${type} (${reason})`);
 
@@ -348,6 +354,7 @@ export class PriorityInboxService implements OnModuleInit, OnModuleDestroy {
             reason,
             decisionBasis,
             decisionModel,
+            matchedKeyword,
           });
         } catch (err) {
           this.logger.error(

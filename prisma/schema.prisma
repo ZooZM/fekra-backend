@@ -386,6 +386,8 @@ model CommentReply {
   decisionBasis  CommentDecisionBasis  @default(UNKNOWN) @map("decision_basis")
   // The model that gave the label (AI_MODEL only)
   decisionModel  String?               @map("decision_model") @db.VarChar(100)
+  // The client's business keyword that decided the label (feature 005); null otherwise
+  matchedKeyword String?               @map("matched_keyword") @db.VarChar(100)
 
   createdAt DateTime @default(now()) @map("created_at")
 

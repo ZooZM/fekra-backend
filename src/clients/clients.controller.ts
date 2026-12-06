@@ -21,7 +21,11 @@ import { Roles } from '@app/auth/decorators/roles.decorator';
 import { CreateClientDto, UpdateClientDto } from './schemas/client.schema';
 import { QueryClientDto } from './schemas/query-client.schema';
 import { IdParamDto } from '@common/zod/dtos';
-import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
+import {
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+} from '@nestjs/swagger';
 import {
   ClientRecordDto,
   PaginatedClientsDto,
@@ -61,6 +65,11 @@ export class ClientsController {
   }
 
   @Patch(':id')
+  @ApiOperation({
+    summary: 'Update a client',
+    description:
+      '`commentReplyConfig` replaces the stored object, except for `business_keywords`: omitted keeps the stored keywords, `[]` clears them, a list replaces them in the given order. The keywords are kept only when `version` matches; otherwise the save fails with 409 CLIENT_VERSION_CONFLICT.',
+  })
   @ApiOkResponse({ type: ClientRecordDto })
   update(
     @Param() { id }: IdParamDto,

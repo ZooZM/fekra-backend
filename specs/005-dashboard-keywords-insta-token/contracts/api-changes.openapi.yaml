@@ -1,0 +1,195 @@
+openapi: 3.1.0
+info:
+  title: Fekra API, feature 005 changes (business keywords and Instagram tokens in the dashboard)
+  version: 005
+  description: |
+    Only the operations and schemas this feature changes or newly relies on. The generated
+    `openapi/openapi.json` (npm run openapi:export) is the source of truth and must agree with this
+    file after implementation.
+
+    Changes are additive or looser than before (constitution III):
+      1. CommentRecord gains `matchedKeyword` (nullable).
+      2. PATCH /clients/{id}: a `commentReplyConfig` without `business_keywords` now keeps the stored
+         keywords (before: removed them). `[]` clears them.
+    Unchanged, newly used by the dashboard: POST /clients with either token,
+    PUT /clients/{id}/instagram-access-token, and `hasAccessToken`/`hasInstaAccessToken` on the client.
+
+paths:
+  /comment-replies:
+    get:
+      summary: List classified comments (unchanged query; one new response field)
+      responses:
+        '200':
+          description: A page of classified comments.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/CommentRecord' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+
+  /comment-replies/export:
+    get:
+      summary: Download classified comments as CSV (unchanged)
+      description: |
+        The CSV columns stay exactly: id, clientId, clientName, platform, commentId, comment,
+        classification, decisionBasis, decisionModel, reason, createdAt. `matchedKeyword` is NOT
+        added (spec FR-021).
+
+  /clients/{id}:
+    patch:
+      summary: Update a client (ADMIN), with a new rule for business keywords
+      description: |
+        `commentReplyConfig` replaces the stored object, except for `business_keywords`:
+        - omitted → the stored keywords are kept (new in 005);
+        - `[]` → the client has no keywords;
+        - a list → replaces the stored list, in the given order.
+        The keywords are kept only when `version` matches; otherwise the save fails with 409
+        CLIENT_VERSION_CONFLICT, as before.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer, minimum: 1 }
+                commentReplyConfig: { $ref: '#/components/schemas/CommentReplyConfig' }
+              additionalProperties: true # the other client fields, unchanged
+            examples:
+              keywordsTabSave:
+                summary: The Keywords tab saves the list (other settings sent as loaded)
+                value:
+                  version: 7
+                  commentReplyConfig:
+                    enabled: true
+                    likes_enabled: true
+                    inquiry_can_dm: ['تم الرد على الخاص']
+                    inquiry_can_not_dm: ['ابعتلنا رسالة']
+                    engagement: ['شكرا لذوقك']
+                    business_keywords:
+                      - { keyword: 'فكره', category: inquiry }
+                      - { keyword: 'فكرة', category: inquiry }
+                      - { keyword: 'X12', category: inquiry }
+              clientFormSave:
+                summary: The client form changes a reply message; the keywords are omitted and kept
+                value:
+                  version: 8
+                  commentReplyConfig:
+                    enabled: true
+                    likes_enabled: false
+                    inquiry_can_dm: ['تم الرد على الخاص']
+                    inquiry_can_not_dm: ['ابعتلنا رسالة']
+                    engagement: ['شكرا لذوقك']
+      responses:
+        '200':
+          description: The updated client.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientRecordExcerpt' }
+        '409':
+          description: CLIENT_VERSION_CONFLICT. details = { currentVersion, updatedAt, updatedBy }.
+        '422':
+          description: |
+            INPUT_VALIDATION_ERROR. Keyword problems arrive flattened as
+            details.fieldErrors.commentReplyConfig (no row index).
+
+  /clients:
+    post:
+      summary: Create a client (ADMIN), unchanged and now used with either token
+      description: |
+        At least one of `accessToken` (Facebook Page token) and `instaAccessToken` is required;
+        otherwise 422 with fieldErrors.accessToken. The dashboard also requires `instaAccountId`
+        when `instaAccessToken` is sent (dashboard-only rule, spec FR-016).
+
+  /clients/{id}/instagram-access-token:
+    put:
+      summary: Set or replace the client's Instagram token (ADMIN), unchanged
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 4096 }
+      responses:
+        '200': { description: Stored (no body). The client's version does not change. }
+        '404': { description: NOT_FOUND }
+
+components:
+  schemas:
+    CommentRecord:
+      type: object
+      required: [id, clientId, clientName, platform, commentId, comment, classification, reason,
+        decisionBasis, decisionModel, matchedKeyword, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        clientId: { type: string, format: uuid }
+        clientName: { type: string }
+        platform: { type: string, enum: [FACEBOOK, INSTAGRAM] }
+        commentId: { type: string }
+        comment: { type: string }
+        classification: { type: string, enum: [ENGAGEMENT, INQUIRY, UNSURE, COMPLAINT, SPAM, INSULT] }
+        reason: { type: string, description: 'Free text; its wording may change. Never parse it.' }
+        decisionBasis: { type: string, enum: [RULES, AI_MODEL, SAFE_FALLBACK, UNKNOWN] }
+        decisionModel: { type: [string, 'null'] }
+        matchedKeyword:
+          type: [string, 'null']
+          maxLength: 100
+          description: |
+            NEW (005). The client's business keyword that decided the classification, as the client
+            stored it; null when no business keyword decided it.
+        createdAt: { type: string, format: date-time }
+
+    BusinessKeyword:
+      type: object
+      additionalProperties: false
+      required: [keyword, category]
+      properties:
+        keyword: { type: string, minLength: 1, maxLength: 100, description: 'Trimmed. Unique per client, case ignored.' }
+        category: { type: string, enum: [inquiry, engagement, complaint, spam, insult] }
+
+    CommentReplyConfig:
+      type: object
+      additionalProperties: false
+      required: [enabled, likes_enabled, inquiry_can_dm, inquiry_can_not_dm, engagement]
+      properties:
+        enabled: { type: boolean }
+        likes_enabled: { type: boolean }
+        inquiry_can_dm: { type: array, items: { type: string } }
+        inquiry_can_not_dm: { type: array, items: { type: string } }
+        engagement: { type: array, items: { type: string } }
+        business_keywords:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/BusinessKeyword' }
+
+    ClientRecordExcerpt:
+      type: object
+      description: The client fields the dashboard reads in this feature (the full record is unchanged).
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer }
+        instaAccountId: { type: [string, 'null'] }
+        hasAccessToken: { type: boolean }
+        hasInstaAccessToken: { type: boolean }
+        commentReplyConfig: { $ref: '#/components/schemas/CommentReplyConfig' }
+
+    PageMeta:
+      type: object
+      required: [total, page, limit, totalPages]
+      properties:
+        total: { type: integer }
+        page: { type: integer }
+        limit: { type: integer }
+        totalPages: { type: integer }

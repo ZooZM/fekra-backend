@@ -88,6 +88,8 @@ export class CommentsRepository implements ICommentsRepository {
         reason: data.reason,
         decisionBasis: data.decisionBasis,
         decisionModel: data.decisionModel ?? null,
+        // always written, so a reclassification clears a stale keyword
+        matchedKeyword: data.matchedKeyword ?? null,
       },
     });
   }
