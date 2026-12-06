@@ -59,6 +59,11 @@ export interface IClientsRepository extends Omit<
   findChatRoute(accountId: string): Promise<ChatRoute | null>;
   /** The chat route by client id. Never cached; throws when the database fails. */
   findChatRouteById(clientId: string): Promise<ChatRoute | null>;
+  /**
+   * Drops the client's cached copies (by its Meta account ids), so the next webhook reads the
+   * saved state. Never throws: on a failure the copies expire on their own.
+   */
+  forgetCachedClient(clientId: string): Promise<void>;
   /** Like getClientDataForWorkFlow, but database first (cache only as an outage fallback). */
   findWorkflowDataFresh(accountId: string): Promise<ClientWorkflowData | null>;
   /** The encrypted Page token. null: no such client, or it has no Page token. */

@@ -8,6 +8,7 @@ const CLIENT_B = '8a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 describe('OffersService', () => {
   let service: OffersService;
   let repo: Record<string, jest.Mock>;
+  let clients: { forgetCachedClient: jest.Mock };
 
   beforeEach(() => {
     repo = Object.fromEntries(
@@ -17,11 +18,39 @@ describe('OffersService', () => {
       ]),
     );
     repo.findById.mockResolvedValue({ id: 'o1', clientId: CLIENT_A });
-    service = new OffersService(repo as never);
+    clients = { forgetCachedClient: jest.fn().mockResolvedValue(undefined) };
+    service = new OffersService(repo as never, clients as never);
+  });
+
+  describe('clearing the client cache', () => {
+    it('clears it after a create, an update and a delete', async () => {
+      repo.create.mockResolvedValue({ id: 'o1', clientId: CLIENT_A });
+      repo.update.mockResolvedValue({});
+      await service.create({ clientId: CLIENT_A } as never);
+      await service.update('o1', { title: 'x' } as never);
+      await service.remove('o1');
+      expect(clients.forgetCachedClient).toHaveBeenCalledTimes(3);
+      for (const [id] of clients.forgetCachedClient.mock.calls)
+        expect(id).toBe(CLIENT_A);
+    });
+
+    it('does not clear it when the write fails', async () => {
+      repo.delete.mockRejectedValue(new Error('database down'));
+      await expect(service.remove('o1')).rejects.toThrow('database down');
+      expect(clients.forgetCachedClient).not.toHaveBeenCalled();
+    });
+
+    it('answers not found when deleting an offer that does not exist', async () => {
+      repo.findById.mockResolvedValue(null);
+      await expect(service.remove('missing')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(repo.delete).not.toHaveBeenCalled();
+    });
   });
 
   it('delegates create, list, and delete operations', async () => {
-    repo.create.mockResolvedValue({});
+    repo.create.mockResolvedValue({ clientId: CLIENT_A });
     repo.findAll.mockResolvedValue({ data: [], meta: {} });
     await service.create({} as never);
     await expect(service.findAll({} as never)).resolves.toEqual({

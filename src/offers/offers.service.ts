@@ -9,14 +9,19 @@ import { Prisma } from '@app/generated/prisma/client';
 import { CreateOfferInput, UpdateOfferInput } from './schemas/offer.schema';
 import { QueryOfferInput } from './schemas/query-offer.schema';
 import { fieldError } from '@app/common/helpers/field-error';
+import { ClientsService } from '@app/clients/clients.service';
 
 @Injectable()
 export class OffersService {
   constructor(
     @Inject(OFFERS_REPOSITORY) private readonly repo: IOffersRepository,
+    // offers are part of the cached client data the comment and chat paths read
+    private readonly clients: ClientsService,
   ) {}
-  create(input: CreateOfferInput): Promise<Offer> {
-    return this.repo.create(input);
+  async create(input: CreateOfferInput): Promise<Offer> {
+    const created = await this.repo.create(input);
+    await this.clients.forgetCachedClient(created.clientId);
+    return created;
   }
 
   findAll(query: QueryOfferInput): Promise<PaginatedResult<Offer>> {
@@ -36,15 +41,21 @@ export class OffersService {
     if (input.clientId !== undefined && input.clientId !== current.clientId) {
       throw fieldError('clientId', 'An offer cannot move to another client');
     }
-    return this.repo.update(id, {
+    const updated = await this.repo.update(id, {
       ...input,
       ...(input.discountValue !== undefined && {
         discountValue: new Prisma.Decimal(input.discountValue),
       }),
     });
+    await this.clients.forgetCachedClient(current.clientId);
+    return updated;
   }
 
-  remove(id: string): Promise<void> {
-    return this.repo.delete(id);
+  async remove(id: string): Promise<void> {
+    // read first: the client's cache can only be cleared while its id is known
+    const current = await this.repo.findById(id);
+    if (!current) throw new NotFoundException('Offer not found');
+    await this.repo.delete(id);
+    await this.clients.forgetCachedClient(current.clientId);
   }
 }

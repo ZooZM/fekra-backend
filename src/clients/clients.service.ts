@@ -127,6 +127,14 @@ export class ClientsService {
     return this.repo.getClientDataForWorkFlow(brandId);
   }
 
+  /**
+   * Call after changing what getClientDataForWorkFlow returns from another module (services,
+   * offers, business info), so the next comment sees the change. Never throws.
+   */
+  forgetCachedClient(clientId: string): Promise<void> {
+    return this.repo.forgetCachedClient(clientId);
+  }
+
   /** The chat route by account id, read fresh (the cache is only an outage fallback). */
   findChatRoute(accountId: string): Promise<ChatRoute | null> {
     return this.repo.findChatRoute(accountId);

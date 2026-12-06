@@ -1,3 +1,4 @@
+import type { BusinessKeyword } from '@common/zod/json-columns.schema';
 import {
   CommentClassifierService,
   CommentKind,
@@ -12,6 +13,74 @@ describe('CommentClassifierService', () => {
 
   const typeOf = (text: string | null | undefined): CommentKind =>
     service.classify(text).type;
+
+  // ─────────────────────────── business keywords ───────────────────────────
+
+  describe('business keywords', () => {
+    const keywords: BusinessKeyword[] = [
+      { keyword: 'X12', category: 'inquiry' },
+      { keyword: 'كريم', category: 'inquiry' },
+      { keyword: 'C++', category: 'inquiry' },
+      { keyword: 'I-Phone', category: 'engagement' },
+      { keyword: 'late delivery', category: 'complaint' },
+      { keyword: 'competitor', category: 'spam' },
+      { keyword: 'حلو', category: 'complaint' },
+    ];
+
+    it.each<[string, CommentKind, string]>([
+      ['the x12 is here', 'inquiry', 'X12'], // case ignored
+      ['X12, please', 'inquiry', 'X12'], // punctuation is a word boundary
+      ['كريم ده', 'inquiry', 'كريم'],
+      ['C++ course', 'inquiry', 'C++'], // regex characters are literal
+      ['my I-Phone story today', 'engagement', 'I-Phone'],
+      ['again a late delivery from you', 'complaint', 'late delivery'],
+      ['go to competitor instead', 'spam', 'competitor'],
+    ])('puts "%s" in %s', (text, type, keyword) => {
+      expect(service.classify(text, keywords)).toEqual({
+        type,
+        reason: `business keyword "${keyword}"`,
+      });
+    });
+
+    it.each([
+      ['a glued-on prefix', 'الكريم ده'],
+      ['a different separator', 'my i phone story'],
+      ['a longer word', 'X123 من امبارح'],
+      ['extra spaces inside a phrase', 'late  delivery again'],
+    ])('does not match with %s (strict match)', (_label, text) => {
+      expect(service.classify(text, keywords).reason).not.toContain(
+        'business keyword',
+      );
+    });
+
+    it('beats the built-in vocabulary', () => {
+      // "حلو" is built-in praise, but this client mapped it to complaint
+      expect(service.classify('حلو', keywords).type).toBe('complaint');
+      expect(service.classify('حلو').type).toBe('engagement');
+    });
+
+    it('turns an unsure comment into a decision', () => {
+      expect(service.classify('X12 من امبارح').type).toBe('unsure');
+      expect(service.classify('X12 من امبارح', keywords).type).toBe('inquiry');
+    });
+
+    it('uses the category priority when several keywords match', () => {
+      expect(
+        service.classify('X12 late delivery competitor', keywords).type,
+      ).toBe('spam');
+    });
+
+    it('never overrides a link or a built-in insult', () => {
+      expect(service.classify('X12 at shop.com', keywords).type).toBe('spam');
+      expect(service.classify('X12 يا حمار', keywords).type).toBe('insult');
+    });
+
+    it('keeps the old answer when no keyword matches', () => {
+      expect(service.classify('how much', keywords)).toEqual(
+        service.classify('how much'),
+      );
+    });
+  });
 
   // ─────────────────────────── empty input ───────────────────────────
 

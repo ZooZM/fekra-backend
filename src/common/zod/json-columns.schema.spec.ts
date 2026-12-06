@@ -1,5 +1,66 @@
-import { ReplyRunActivityDetailsSchema } from './json-columns.schema';
+import {
+  BUSINESS_KEYWORDS_MAX,
+  CommentReplyConfigSchema,
+  ReplyRunActivityDetailsSchema,
+} from './json-columns.schema';
 import { readReplyRunDetails } from './json-readers';
+
+describe('CommentReplyConfigSchema business_keywords', () => {
+  const base = {
+    enabled: true,
+    likes_enabled: true,
+    inquiry_can_dm: [],
+    inquiry_can_not_dm: [],
+    engagement: [],
+  };
+
+  it('accepts a config saved before business keywords existed', () => {
+    expect(CommentReplyConfigSchema.parse(base)).toEqual(base);
+  });
+
+  it('accepts keywords mapped to a category, trimmed', () => {
+    const parsed = CommentReplyConfigSchema.parse({
+      ...base,
+      business_keywords: [
+        { keyword: '  X12 ', category: 'inquiry' },
+        { keyword: 'late delivery', category: 'complaint' },
+      ],
+    });
+    expect(parsed.business_keywords).toEqual([
+      { keyword: 'X12', category: 'inquiry' },
+      { keyword: 'late delivery', category: 'complaint' },
+    ]);
+  });
+
+  it.each([
+    ['an unknown category', [{ keyword: 'x', category: 'unsure' }]],
+    ['an empty keyword', [{ keyword: '   ', category: 'spam' }]],
+    [
+      'a keyword over 100 characters',
+      [{ keyword: 'a'.repeat(101), category: 'spam' }],
+    ],
+    ['an unknown key', [{ keyword: 'x', category: 'spam', extra: 1 }]],
+    [
+      'the same keyword twice, whatever the case',
+      [
+        { keyword: 'Promo', category: 'spam' },
+        { keyword: 'promo', category: 'inquiry' },
+      ],
+    ],
+    [
+      'too many keywords',
+      Array.from({ length: BUSINESS_KEYWORDS_MAX + 1 }, (_, i) => ({
+        keyword: `k${i}`,
+        category: 'inquiry',
+      })),
+    ],
+  ])('rejects %s', (_name, business_keywords) => {
+    expect(
+      CommentReplyConfigSchema.safeParse({ ...base, business_keywords })
+        .success,
+    ).toBe(false);
+  });
+});
 
 const started = {
   runId: '3f0e1c2a-8a43-4c55-9b55-0d7b0c7b1e11',

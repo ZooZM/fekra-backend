@@ -309,6 +309,7 @@ export class PriorityInboxService implements OnModuleInit, OnModuleDestroy {
         // 1) free keyword rules; 2) only if they can't decide, ask the LLM
         let { type, reason, retryable } = this.commentClassifier.classify(
           item.text,
+          client.commentReplyConfig.business_keywords,
         );
         // How the label was decided, stored with the comment so the model can be judged later
         let decisionBasis: CommentDecisionBasis = 'RULES';
