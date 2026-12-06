@@ -1181,6 +1181,35 @@
           "commentReplyConfig": {
             "additionalProperties": false,
             "properties": {
+              "business_keywords": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "category": {
+                      "enum": [
+                        "inquiry",
+                        "engagement",
+                        "complaint",
+                        "spam",
+                        "insult"
+                      ],
+                      "type": "string"
+                    },
+                    "keyword": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "keyword",
+                    "category"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
               "enabled": {
                 "type": "boolean"
               },
@@ -1838,6 +1867,35 @@
           "commentReplyConfig": {
             "additionalProperties": false,
             "properties": {
+              "business_keywords": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "category": {
+                      "enum": [
+                        "inquiry",
+                        "engagement",
+                        "complaint",
+                        "spam",
+                        "insult"
+                      ],
+                      "type": "string"
+                    },
+                    "keyword": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "keyword",
+                    "category"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
               "enabled": {
                 "type": "boolean"
               },
@@ -2474,6 +2532,35 @@
                 "commentReplyConfig": {
                   "additionalProperties": false,
                   "properties": {
+                    "business_keywords": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "category": {
+                            "enum": [
+                              "inquiry",
+                              "engagement",
+                              "complaint",
+                              "spam",
+                              "insult"
+                            ],
+                            "type": "string"
+                          },
+                          "keyword": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "keyword",
+                          "category"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 200,
+                      "type": "array"
+                    },
                     "enabled": {
                       "type": "boolean"
                     },
@@ -3122,6 +3209,35 @@
           "commentReplyConfig": {
             "additionalProperties": false,
             "properties": {
+              "business_keywords": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "category": {
+                      "enum": [
+                        "inquiry",
+                        "engagement",
+                        "complaint",
+                        "spam",
+                        "insult"
+                      ],
+                      "type": "string"
+                    },
+                    "keyword": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "keyword",
+                    "category"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
               "enabled": {
                 "type": "boolean"
               },
