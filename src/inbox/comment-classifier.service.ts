@@ -34,6 +34,8 @@ export interface Classification {
   retryable?: boolean;
   /** Only on a label from the LLM: the model that gave it (stored as the comment's decision model). */
   model?: string;
+  /** Only on a business-keyword match: the keyword as the client stored it. */
+  keyword?: string;
 }
 
 // ─────────────────────────── normalization ───────────────────────────
@@ -407,7 +409,11 @@ export class CommentClassifierService {
           k.category === category && keywordPattern(k.keyword).test(original),
       );
       if (hit)
-        return { type: category, reason: `business keyword "${hit.keyword}"` };
+        return {
+          type: category,
+          reason: `business keyword "${hit.keyword}"`,
+          keyword: hit.keyword,
+        };
     }
     return undefined;
   }

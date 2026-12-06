@@ -17,6 +17,7 @@ import {
   pushComment,
   waitFor,
 } from './utils/chat-e2e';
+import { CSV_COLUMNS } from '../src/comments/comment-export.csv';
 import { restoreGraph, stubGraph } from './utils/graph-stub';
 import { layerFetch } from './utils/fetch-layer';
 
@@ -139,6 +140,17 @@ describe('Comments CSV export (e2e)', () => {
       expect(res.headers['cache-control']).toBe('no-store');
       expect(text(res).charCodeAt(0)).toBe(0xfeff);
       expect(lines(text(res))[0].replace('﻿', '')).toBe(HEADER);
+    });
+
+    it('keeps the header unchanged: the matched keyword is not a column (feature 005)', async () => {
+      await prisma.commentReply.updateMany({
+        where: {},
+        data: { matchedKeyword: 'X12' },
+      });
+      const csv = text(await get('/comment-replies/export').expect(200));
+      expect(lines(csv)[0].replace('﻿', '')).toBe(CSV_COLUMNS.join(','));
+      expect(lines(csv)[0]).not.toContain('matchedKeyword');
+      expect(csv).not.toContain('X12');
     });
 
     it('keeps Arabic text and emoji intact, and quotes commas, quotes and line breaks', async () => {

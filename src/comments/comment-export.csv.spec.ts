@@ -18,6 +18,7 @@ const record = (over: Partial<CommentRecord> = {}): CommentRecord => ({
   reason: 'question mark',
   decisionBasis: 'RULES',
   decisionModel: null,
+  matchedKeyword: null,
   createdAt: new Date('2026-11-14T10:00:00.000Z'),
   ...over,
 });

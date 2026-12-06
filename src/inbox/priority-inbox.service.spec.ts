@@ -593,12 +593,14 @@ describe('PriorityInboxService (how a comment was decided)', () => {
   let llm: { classify: jest.Mock };
   let comments: { save: jest.Mock };
   let reply: { handle: jest.Mock };
+  let workflowClient: jest.Mock;
   const savedWith = () =>
     comments.save.mock.calls[0][0] as {
       classification: string;
       reason: string;
       decisionBasis: string;
       decisionModel: string | null;
+      matchedKeyword: string | null;
     };
 
   beforeEach(() => {
@@ -607,13 +609,14 @@ describe('PriorityInboxService (how a comment was decided)', () => {
     llm = { classify: jest.fn() };
     comments = { save: jest.fn().mockResolvedValue(undefined) };
     reply = { handle: jest.fn().mockResolvedValue(undefined) };
+    workflowClient = jest.fn().mockResolvedValue(client);
     service = new PriorityInboxService(
       { zadd: jest.fn().mockResolvedValue(1) } as unknown as Redis,
       {} as unknown as DmBufferService,
       {} as unknown as N8nDeliveryService,
       { get: () => undefined } as unknown as ConfigService,
       {
-        getClientDataForWorkFlow: jest.fn().mockResolvedValue(client),
+        getClientDataForWorkFlow: workflowClient,
       } as unknown as ClientsService,
       {} as unknown as AttachmentHandlerService,
       new CommentClassifierService(),
@@ -681,6 +684,45 @@ describe('PriorityInboxService (how a comment was decided)', () => {
       decisionModel: null,
     });
     expect(savedWith().reason).toMatch(/, fallback to spam$/);
+  });
+
+  it("saves the client's business keyword exactly as stored when it decides the comment", async () => {
+    workflowClient.mockResolvedValue({
+      ...client,
+      commentReplyConfig: {
+        ...client.commentReplyConfig,
+        business_keywords: [{ keyword: 'X12', category: 'inquiry' }],
+      },
+    });
+    await handle(comment('the x12 is here'));
+    expect(savedWith()).toMatchObject({
+      classification: 'inquiry',
+      decisionBasis: 'RULES',
+      matchedKeyword: 'X12',
+    });
+    expect(llm.classify).not.toHaveBeenCalled();
+  });
+
+  it('saves no matched keyword when a built-in rule, the model or the fallback decided', async () => {
+    await handle(comment('بكام'));
+    expect(savedWith().matchedKeyword).toBeNull();
+
+    comments.save.mockClear();
+    llm.classify.mockResolvedValue({
+      type: 'complaint',
+      reason: 'llm gemini-3.8-flash',
+      model: 'gemini-3.8-flash',
+    });
+    await handle(comment('random words here'));
+    expect(savedWith().matchedKeyword).toBeNull();
+
+    comments.save.mockClear();
+    llm.classify.mockResolvedValue({ type: 'unsure', reason: 'llm failed' });
+    await handle(comment('random words here'));
+    expect(savedWith()).toMatchObject({
+      decisionBasis: 'SAFE_FALLBACK',
+      matchedKeyword: null,
+    });
   });
 
   it('keeps a real spam verdict apart from the fallback', async () => {

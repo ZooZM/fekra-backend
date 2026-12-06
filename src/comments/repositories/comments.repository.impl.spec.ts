@@ -125,7 +125,35 @@ describe('CommentsRepository (feature 003)', () => {
         reason: 'question mark',
         decisionBasis: 'AI_MODEL',
         decisionModel: 'gemini-x',
+        matchedKeyword: null,
       });
+    });
+
+    it('creates with the matched keyword and updates it, or clears it when absent', async () => {
+      await repo.save({
+        ...(data as object),
+        decisionBasis: 'RULES',
+        decisionModel: undefined,
+        matchedKeyword: 'X12',
+      } as never);
+      const [args] = prisma.commentReply.upsert.mock.calls[0] as [
+        {
+          create: { matchedKeyword: string };
+          update: { matchedKeyword: unknown };
+        },
+      ];
+      expect(args.create.matchedKeyword).toBe('X12');
+      expect(args.update.matchedKeyword).toBe('X12');
+
+      prisma.commentReply.upsert.mockClear();
+      await repo.save({
+        ...(data as object),
+        decisionBasis: 'AI_MODEL',
+      } as never);
+      const [again] = prisma.commentReply.upsert.mock.calls[0] as [
+        { update: { matchedKeyword: unknown } },
+      ];
+      expect(again.update.matchedKeyword).toBeNull();
     });
 
     it('clears the model when the new basis has none', async () => {

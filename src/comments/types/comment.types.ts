@@ -18,6 +18,8 @@ export interface CommentRecord {
   decisionBasis: CommentRowWithClient['decisionBasis'];
   /** The model that gave the label, for AI_MODEL only. */
   decisionModel: string | null;
+  /** The client's business keyword that decided the label, as stored; null for any other decision. */
+  matchedKeyword: string | null;
   createdAt: Date;
 }
 

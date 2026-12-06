@@ -12,6 +12,7 @@ const row = (over: Partial<CommentRowWithClient> = {}) =>
     reason: 'empty (probably a sticker or GIF)',
     decisionBasis: 'RULES',
     decisionModel: null,
+    matchedKeyword: null,
     createdAt: new Date('2026-11-14T10:00:00.000Z'),
     client: { name: 'Acme' },
     ...over,
@@ -30,8 +31,16 @@ describe('toCommentRecord', () => {
       reason: 'empty (probably a sticker or GIF)',
       decisionBasis: 'RULES',
       decisionModel: null,
+      matchedKeyword: null,
       createdAt: new Date('2026-11-14T10:00:00.000Z'),
     });
+  });
+
+  it('maps the matched keyword, as stored', () => {
+    expect(toCommentRecord(row({ matchedKeyword: 'X12' })).matchedKeyword).toBe(
+      'X12',
+    );
+    expect(toCommentRecord(row()).matchedKeyword).toBeNull();
   });
 
   it('keeps the model of an AI decision', () => {

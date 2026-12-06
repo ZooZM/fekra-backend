@@ -6,6 +6,8 @@ description: |-
 
   **Each item** has `clientName`, `decisionBasis` (`RULES`, `AI_MODEL`, `SAFE_FALLBACK`, `UNKNOWN`) and `decisionModel` (the model name for `AI_MODEL`). Comments from before the basis was recorded are `UNKNOWN`. A comment labelled `SPAM` with basis `SAFE_FALLBACK` was **not** judged to be spam: the AI model failed and spam is the safe default.
 
+  `matchedKeyword` (feature 005) is the client's business keyword that decided the label, exactly as the client stored it, or `null` when no business keyword did (other rules, the AI model, the safe fallback). It is only set with basis `RULES`. Example item: `{ "classification": "INQUIRY", "decisionBasis": "RULES", "reason": "business keyword \"X12\"", "matchedKeyword": "X12" }`. The CSV download does not have this column.
+
   Comments of clients with comment automation turned off are not classified, so they are not in this list.
 url: "{{baseUrl}}/comment-replies?page=1&limit=20"
 method: GET
@@ -43,6 +45,7 @@ scripts:
         json.data.forEach((c) => {
           pm.expect(c).to.have.property('decisionBasis');
           pm.expect(c).to.have.property('clientName');
+          pm.expect(c).to.have.property('matchedKeyword');
         });
       });
     language: text/javascript

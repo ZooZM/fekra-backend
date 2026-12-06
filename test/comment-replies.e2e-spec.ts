@@ -20,6 +20,7 @@ interface Comment {
   classification: string;
   decisionBasis: string;
   decisionModel: string | null;
+  matchedKeyword: string | null;
   comment: string;
 }
 interface Page {
@@ -65,6 +66,7 @@ describe('Classified comments list (e2e)', () => {
       day: number,
       decisionModel: string | null = null,
       comment = `comment ${n}`,
+      matchedKeyword: string | null = null,
     ) => ({
       clientId,
       platform: 'FACEBOOK' as const,
@@ -74,11 +76,12 @@ describe('Classified comments list (e2e)', () => {
       reason: 'test',
       decisionBasis,
       decisionModel,
+      matchedKeyword,
       createdAt: new Date(Date.UTC(2026, 10, day, 10)),
     });
     await prisma.commentReply.createMany({
       data: [
-        row(clientA, 1, 'INQUIRY', 'RULES', 1),
+        row(clientA, 1, 'INQUIRY', 'RULES', 1, null, 'comment 1', 'X12'),
         row(clientA, 2, 'COMPLAINT', 'AI_MODEL', 2, 'gemini-3.5-flash-lite'),
         row(clientA, 3, 'SPAM', 'SAFE_FALLBACK', 3),
         row(clientA, 4, 'SPAM', 'RULES', 4),
@@ -113,6 +116,15 @@ describe('Classified comments list (e2e)', () => {
       decisionBasis: 'AI_MODEL',
       decisionModel: 'gemini-3.8-flash',
     });
+  });
+
+  it('returns the matched business keyword, and null when no keyword decided (feature 005)', async () => {
+    const body = (await get('/comment-replies').expect(200)).body as Page;
+    const byId = new Map(body.data.map((c) => [c.commentId, c]));
+    expect(byId.get('100_1')).toMatchObject({ matchedKeyword: 'X12' });
+    for (const id of ['100_2', '100_3', '100_4', '100_5', '100_6']) {
+      expect(byId.get(id)).toMatchObject({ matchedKeyword: null });
+    }
   });
 
   it('keeps a comment with no text', async () => {
