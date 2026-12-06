@@ -1,5 +1,6 @@
 // comments/comment-classifier.service.ts
 import { Injectable } from '@nestjs/common';
+import type { BusinessKeyword } from '@common/zod/json-columns.schema';
 
 /**
  * Rule-based first pass over a public comment.
@@ -10,9 +11,11 @@ import { Injectable } from '@nestjs/common';
  *
  * The vocabulary is deliberately business-agnostic (shops, restaurants, clinics,
  * real estate, courses, services...) and covers English, Egyptian Arabic and
- * Franco-Arabic (Arabizi).
+ * Franco-Arabic (Arabizi). A client can add its own business keywords on top,
+ * each mapped to a category.
  *
- * Priority (first match wins): insult > spam > complaint > inquiry > engagement.
+ * Priority (first match wins): link > insult > business keyword > spam >
+ * complaint > inquiry > engagement.
  */
 export const COMMENT_CATEGORIES = [
   'inquiry',
@@ -265,6 +268,32 @@ const LAUGH_RE = /^(?:ha|he|hi|ah|xa|5a){2,}h?$/;
  */
 const HOW_MUCH_RE = / h ?m /;
 
+/**
+ * The order a client's business keywords are checked in when a comment holds several,
+ * the same as the built-in rules.
+ */
+const KEYWORD_PRIORITY: readonly CommentCategory[] = [
+  'insult',
+  'spam',
+  'complaint',
+  'inquiry',
+  'engagement',
+];
+
+/**
+ * A business keyword matches only as written (case ignored) and as a whole word: no
+ * normalization, no prefix stripping, so "لون" does not match "اللون" and "I-Phone" does
+ * not match "i phone". Letters, digits and diacritics on either side mean "inside a word".
+ */
+const keywordPattern = (keyword: string): RegExp => {
+  // only syntax characters: other escapes ("\-") are errors with the u flag
+  const escaped = keyword.replace(/[.*+?^$|()[\]{}\\]/g, '\\$&');
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}\\p{M}])${escaped}(?![\\p{L}\\p{N}\\p{M}])`,
+    'iu',
+  );
+};
+
 /** Praise can't be trusted on long comments: they are often stories or mixed feedback. */
 const MAX_ENGAGEMENT_WORDS = 6;
 /** "@friend شوف ده" style comments: a tag plus a few words is just tagging a friend. */
@@ -272,7 +301,14 @@ const MAX_TAG_ONLY_WORDS = 3;
 
 @Injectable()
 export class CommentClassifierService {
-  classify(raw: string | undefined | null): Classification {
+  /**
+   * @param businessKeywords the client's own words, each mapped to a category
+   *   (`commentReplyConfig.business_keywords`).
+   */
+  classify(
+    raw: string | undefined | null,
+    businessKeywords: readonly BusinessKeyword[] = [],
+  ): Classification {
     const original = (raw ?? '').trim();
     const text = normalize(original);
     if (!text)
@@ -312,6 +348,10 @@ export class CommentClassifierService {
     const insult =
       INSULT.find(tokens, padded) ?? this.findVocativeInsult(tokens);
     if (insult) return { type: 'insult', reason: `insult "${insult}"` };
+
+    // 3b) the client's business keywords beat the generic vocabulary below
+    const business = this.findBusinessKeyword(businessKeywords, original);
+    if (business) return business;
 
     // 4) spam: self-promotion, jobs, money-making schemes
     const spam = SPAM.find(tokens, padded);
@@ -354,6 +394,22 @@ export class CommentClassifierService {
 
     // 9) everything else: don't guess, let the LLM decide
     return { type: 'unsure', reason: 'no clear signal' };
+  }
+
+  /** Strict match against the comment as written (see `keywordPattern`). */
+  private findBusinessKeyword(
+    keywords: readonly BusinessKeyword[],
+    original: string,
+  ): Classification | undefined {
+    for (const category of KEYWORD_PRIORITY) {
+      const hit = keywords.find(
+        (k) =>
+          k.category === category && keywordPattern(k.keyword).test(original),
+      );
+      if (hit)
+        return { type: category, reason: `business keyword "${hit.keyword}"` };
+    }
+    return undefined;
   }
 
   /** "يا حمار", "ياكلب", "انت غبي", "you stupid". */

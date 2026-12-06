@@ -23,12 +23,41 @@ export const DmReplyConfigSchema = z.strictObject({
   replies,
 });
 
+// Mirrors COMMENT_CATEGORIES in inbox/comment-classifier.service.ts (common must not import inbox).
+export const COMMENT_KEYWORD_CATEGORIES = [
+  'inquiry',
+  'engagement',
+  'complaint',
+  'spam',
+  'insult',
+] as const;
+export const BUSINESS_KEYWORDS_MAX = 200;
+
+/**
+ * A client's own words ("موديل X12", "booking"): a comment that contains one is put in that
+ * category by the rules, without asking the LLM. Links and built-in insults still win.
+ */
+export const BusinessKeywordSchema = z.strictObject({
+  keyword: text(100),
+  category: z.enum(COMMENT_KEYWORD_CATEGORIES),
+});
+
+export const BusinessKeywordsSchema = z
+  .array(BusinessKeywordSchema)
+  .max(BUSINESS_KEYWORDS_MAX)
+  .refine(
+    (l) => new Set(l.map((k) => k.keyword.toLowerCase())).size === l.length,
+    'Each keyword can appear only once',
+  );
+
 export const CommentReplyConfigSchema = z.strictObject({
   enabled: z.boolean(),
   likes_enabled: z.boolean(),
   inquiry_can_dm: replies,
   inquiry_can_not_dm: replies,
   engagement: replies,
+  // optional: rows saved before business keywords existed have none
+  business_keywords: BusinessKeywordsSchema.optional(),
 });
 
 export const SocialMediaSchema = z
@@ -122,6 +151,7 @@ export const LeadFieldsSchema = z.record(
 export type AiConfig = z.infer<typeof AiConfigSchema>;
 export type DmReplyConfig = z.infer<typeof DmReplyConfigSchema>;
 export type CommentReplyConfig = z.infer<typeof CommentReplyConfigSchema>;
+export type BusinessKeyword = z.infer<typeof BusinessKeywordSchema>;
 export type SocialMedia = z.infer<typeof SocialMediaSchema>;
 export type Location = z.infer<typeof LocationSchema>;
 export type WorkHours = z.infer<typeof WorkHoursSchema>;

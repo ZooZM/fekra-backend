@@ -35,7 +35,11 @@ body:
         "likes_enabled": false,
         "inquiry_can_dm": [],
         "inquiry_can_not_dm": [],
-        "engagement": []
+        "engagement": [],
+        "business_keywords": [
+          { "keyword": "booking", "category": "inquiry" },
+          { "keyword": "late delivery", "category": "complaint" }
+        ]
       }
     }
 scripts:
