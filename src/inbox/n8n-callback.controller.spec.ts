@@ -90,14 +90,14 @@ describe('N8nCallbackController', () => {
       expect(sender.reply).toHaveBeenCalledWith(payload, 'hello', 'voice');
     });
 
-    it('acknowledges recovered batches without sending a duplicate customer reply', async () => {
+    it('sends the reply of a lead recovery batch (the sender stores it as a recovery)', async () => {
       const payload = { kind: 'batch', id: 'dm-recovery-1', recovery: true };
       delivery.take.mockResolvedValue({ payload, attempts: 1 });
 
       await expect(
         controller.callback({ id: 'r1', text: '  hello  ' }),
       ).resolves.toEqual({ acknowledged: true });
-      expect(sender.reply).not.toHaveBeenCalled();
+      expect(sender.reply).toHaveBeenCalledWith(payload, 'hello', 'text');
     });
 
     it('sends nothing when the DM reply is blank, but still acknowledges', async () => {

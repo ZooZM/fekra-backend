@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { Prisma } from '@app/generated/prisma/client';
 import { LeadsRepository } from './leads.repository.impl';
 import { LeadWrite } from '../interfaces/lead-write.interface';
 
@@ -47,6 +48,7 @@ describe('LeadsRepository', () => {
   let prisma: {
     lead: { findFirst: jest.Mock; findMany: jest.Mock };
     $executeRaw: jest.Mock;
+    $queryRaw: jest.Mock;
     $transaction: jest.Mock;
   };
   let repo: LeadsRepository;
@@ -66,69 +68,105 @@ describe('LeadsRepository', () => {
     prisma = {
       lead: { findFirst: jest.fn(), findMany: jest.fn() },
       $executeRaw: jest.fn(),
+      $queryRaw: jest.fn(),
       $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
     };
     repo = new LeadsRepository(prisma as never);
   });
 
-  describe('findStale', () => {
-    it('pages stale leads in stable order and selects only recovery identifiers', async () => {
-      const cutoff = new Date('2026-11-14T00:00:00.000Z');
-      const cursor = {
-        id: 'lead-0',
-        updatedAt: new Date('2026-11-01T00:00:00.000Z'),
-      };
-      const candidates = [
-        {
-          id: 'lead-1',
-          clientId: 'client-1',
-          ...key,
-          updatedAt: new Date('2026-11-02T00:00:00.000Z'),
-        },
-      ];
-      prisma.lead.findMany.mockResolvedValue(candidates);
+  describe('follow-up candidates', () => {
+    const window = {
+      oldest: new Date('2026-11-13T14:00:00.000Z'),
+      newest: new Date('2026-11-13T18:00:00.000Z'),
+    };
+    const lastMessageAt = new Date('2026-11-13T15:00:00.000Z');
+    const candidateRow = {
+      lead_id: 'lead-1',
+      client_id: 'client-1',
+      platform: 'FACEBOOK',
+      account_id: 'page-1',
+      sender_id: 'customer-1',
+      chat_id: 'chat-1',
+      exchange_id: 'exchange-1',
+      last_message_at: lastMessageAt,
+    };
+    const candidate = {
+      leadId: 'lead-1',
+      clientId: 'client-1',
+      platform: 'FACEBOOK',
+      accountId: 'page-1',
+      senderId: 'customer-1',
+      chatId: 'chat-1',
+      exchangeId: 'exchange-1',
+      lastMessageAt,
+    };
+    /** The query a $queryRaw call was given, nested fragments included. */
+    const queryOf = (call: unknown[]) =>
+      Prisma.sql(call[0] as string[], ...(call.slice(1) as unknown[]));
 
-      await expect(repo.findStale(cutoff, cursor, 100)).resolves.toEqual(
-        candidates,
-      );
-      expect(prisma.lead.findMany).toHaveBeenCalledWith({
-        where: {
-          AND: [
-            { updatedAt: { lt: cutoff } },
-            {
-              OR: [
-                { phone: null },
-                { country: null },
-                { lastIntent: null },
-                { summary: null },
-                { notifiedAt: null },
-              ],
-            },
-            {
-              OR: [
-                { updatedAt: { gt: cursor.updatedAt } },
-                { updatedAt: cursor.updatedAt, id: { gt: cursor.id } },
-              ],
-            },
-          ],
-        },
-        select: {
-          id: true,
-          clientId: true,
-          platform: true,
-          accountId: true,
-          senderId: true,
-          stage: true,
-          phone: true,
-          country: true,
-          lastIntent: true,
-          summary: true,
-          notifiedAt: true,
-          updatedAt: true,
-        },
-        orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
-        take: 100,
-      });
+    it('pages recovery candidates after the cursor, by (last message, lead id)', async () => {
+      prisma.$queryRaw.mockResolvedValue([candidateRow]);
+      const cursor = { leadId: 'lead-0', lastMessageAt: window.oldest };
+
+      await expect(
+        repo.findRecoveryCandidates(window, cursor, 100),
+      ).resolves.toEqual([candidate]);
+
+      const query = queryOf(prisma.$queryRaw.mock.calls[0] as unknown[]);
+      expect(query.sql).toMatch(/JOIN LATERAL/);
+      expect(query.sql).toMatch(/m\.is_lead_recovery = false/);
+      expect(query.sql).toMatch(/m\.created_at > \? AND m\.created_at <= \?/);
+      expect(query.sql).toMatch(/l\.phone IS NULL OR l\.country IS NULL/);
+      expect(query.sql).toMatch(/\(m\.created_at, l\.id\) > \(\?, \?::uuid\)/);
+      expect(query.sql).toMatch(/ORDER BY m\.created_at, l\.id/);
+      expect(query.sql).not.toMatch(/l\.client_id = \?/);
+      expect(query.values).toEqual([
+        window.oldest,
+        window.newest,
+        cursor.lastMessageAt,
+        cursor.leadId,
+        100,
+      ]);
+    });
+
+    it('starts from the beginning without a cursor', async () => {
+      prisma.$queryRaw.mockResolvedValue([]);
+
+      await repo.findRecoveryCandidates(window, undefined, 100);
+
+      const query = queryOf(prisma.$queryRaw.mock.calls[0] as unknown[]);
+      expect(query.sql).not.toMatch(/\(m\.created_at, l\.id\) >/);
+      expect(query.values).toEqual([window.oldest, window.newest, 100]);
+    });
+
+    it("pages one client's follow-up candidates with the total", async () => {
+      prisma.$queryRaw
+        .mockResolvedValueOnce([candidateRow])
+        .mockResolvedValueOnce([{ total: 21 }]);
+
+      await expect(
+        repo.findFollowUpCandidates(window, {
+          clientId: 'client-1',
+          skip: 20,
+          take: 20,
+          orderDir: 'desc',
+        }),
+      ).resolves.toEqual({ rows: [candidate], total: 21 });
+
+      const list = queryOf(prisma.$queryRaw.mock.calls[0] as unknown[]);
+      expect(list.sql).toMatch(/l\.client_id = \?::uuid/);
+      expect(list.sql).toMatch(/ORDER BY m\.created_at DESC, l\.id ASC/);
+      expect(list.sql).toMatch(/OFFSET \? LIMIT \?/);
+      expect(list.values).toEqual([
+        window.oldest,
+        window.newest,
+        'client-1',
+        20,
+        20,
+      ]);
+      const count = queryOf(prisma.$queryRaw.mock.calls[1] as unknown[]);
+      expect(count.sql).toMatch(/COUNT\(\*\)/);
+      expect(count.values).toEqual([window.oldest, window.newest, 'client-1']);
     });
   });
 

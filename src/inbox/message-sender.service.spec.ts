@@ -24,6 +24,7 @@ describe('MessageSenderService', () => {
     findOrCreate: jest.Mock;
     createMessage: jest.Mock;
     createUnansweredMessage: jest.Mock;
+    createLeadRecoveryReply: jest.Mock;
     isPaused: jest.Mock;
   };
 
@@ -38,6 +39,7 @@ describe('MessageSenderService', () => {
       findOrCreate: jest.fn().mockResolvedValue({ id: 'chat-1' }),
       createMessage: jest.fn().mockResolvedValue(undefined),
       createUnansweredMessage: jest.fn().mockResolvedValue(undefined),
+      createLeadRecoveryReply: jest.fn().mockResolvedValue(undefined),
       isPaused: jest.fn().mockReturnValue(false),
     };
     service = new MessageSenderService(
@@ -90,6 +92,44 @@ describe('MessageSenderService', () => {
     expect(conversations.createMessage).toHaveBeenCalledWith(
       expect.objectContaining({ reply: 'handled voice reply' }),
     );
+  });
+
+  describe('a lead recovery replay', () => {
+    const recovery = {
+      ...request,
+      id: 'lead-recovery-lead-1-exchange-2',
+      recovery: true,
+    } as SendableRequest;
+
+    it('sends the follow-up and stores it as a lead recovery, without repeating the message', async () => {
+      await service.reply(recovery, 'still interested?');
+
+      // an automated follow-up: a plain RESPONSE, never a message tag
+      expect(graph.post).toHaveBeenCalledWith(
+        'https://graph.test/page-1/messages',
+        {
+          recipient: { id: 'user-1' },
+          messaging_type: 'RESPONSE',
+          message: { text: 'still interested?' },
+        },
+        'token',
+      );
+      expect(conversations.createLeadRecoveryReply).toHaveBeenCalledWith({
+        chatId: 'chat-1',
+        reply: 'still interested?',
+      });
+      expect(conversations.createMessage).not.toHaveBeenCalled();
+    });
+
+    it('sends and stores nothing when the conversation is paused', async () => {
+      conversations.isPaused.mockReturnValue(true);
+
+      await service.reply(recovery, 'still interested?');
+
+      expect(graph.post).not.toHaveBeenCalled();
+      expect(conversations.createUnansweredMessage).not.toHaveBeenCalled();
+      expect(conversations.createLeadRecoveryReply).not.toHaveBeenCalled();
+    });
   });
 
   describe('a request that was pending before clientId travelled with it', () => {

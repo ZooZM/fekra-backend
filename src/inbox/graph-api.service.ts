@@ -16,7 +16,10 @@ export interface SendableRequest {
   clientId: string;
   client?: ClientRecord;
   messages?: BufferedMessage[];
-  /** Replayed only to refresh lead context; callback replies must not be sent to the customer. */
+  /**
+   * A stale lead replayed by LeadRecoveryService. The callback reply is sent as a follow-up and
+   * stored with isLeadRecovery = true, without repeating the customer's message.
+   */
   recovery?: boolean;
 }
 

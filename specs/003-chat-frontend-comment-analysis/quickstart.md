@@ -205,12 +205,26 @@ subscribed. Do every step below in one window.
    paste them anywhere. Dead-listed DMs are not sent again; answer those customers from the page
    inbox if needed.
 
-   **Stale lead recovery** runs 1 minute after API startup and every 48 hours after that. It
-   selects leads whose `updatedAt` is more than 24 hours old and where at least one of `stage`,
-   `phone`, `country`, `lastIntent`, `summary` or `notifiedAt` is null. It replays the latest stored
-   exchange and its recent context to that client's active, subscribed chat workflow. The workflow
-   can refresh the lead through `/n8n/leads`; a recovery callback is acknowledged but its reply is
-   not sent to the customer again. Leads with no stored conversation are skipped.
+   **Lead recovery** runs 1 minute after API startup and every hour after that. It selects
+   unfinished leads (at least one of `phone`, `country`, `lastIntent`, `summary` or `notifiedAt` is
+   null) whose chat's latest exchange is a customer message from 18 to 22 hours ago. It runs only
+   for clients with `leadRecoveryEnabled` switched on (off by default). It replays that exchange
+   and its recent context to the client's active, subscribed chat workflow. The workflow can
+   refresh the lead through `/n8n/leads`. The callback reply is sent to the customer as a
+   follow-up and stored as an exchange with an empty message and `isLeadRecovery = true`. The
+   follow-up is an automated `RESPONSE`, which Meta accepts only within 24 hours of the
+   customer's last message; no message tag is used, because tags are not for automated messages.
+   A Redis marker (`n8n:lead-recovery:sent:<exchange id>`, 24 hours) replays each customer
+   message once, even though the hourly runs overlap and the follow-up is stored only when n8n
+   calls back. A chat whose latest exchange is a follow-up is skipped until the customer writes
+   again, so each silence gets one follow-up. Leads with no stored conversation are skipped.
+
+   **Dashboard follow-ups** cover customers silent for 24 hours to 7 days (less 1 hour):
+   `GET /lead-follow-ups` lists them with a suggested message, and `POST /lead-follow-ups/:chatId`
+   sends one, with Meta's `HUMAN_AGENT` tag. That tag is only for messages a person sends, so
+   the dashboard sends one chat at a time, after the agent confirms it; never in a loop or on a
+   timer. The Meta app needs the **Human Agent** permission (App Review) before these sends work.
+   The suggestions are a fixed test list in `src/inbox/lead-follow-up.constants.ts`.
 9. **Once the release is verified**, remove `N8N_WEBHOOK_URL` from `/opt/fekra/.env` and from the
    secret store. Keep the old value in the secret store's history, because a rollback needs it.
 

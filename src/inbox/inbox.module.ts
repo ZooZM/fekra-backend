@@ -21,6 +21,8 @@ import { CommentsModule } from '@app/comments/comments.module';
 import { ConversationsModule } from '@app/conversations/conversations.module';
 import { LeadsModule } from '@app/leads/leads.module';
 import { LeadRecoveryService } from './lead-recovery.service';
+import { LeadFollowUpController } from './lead-follow-up.controller';
+import { LeadFollowUpService } from './lead-follow-up.service';
 
 @Module({
   imports: [
@@ -30,7 +32,11 @@ import { LeadRecoveryService } from './lead-recovery.service';
     ConversationsModule,
     LeadsModule,
   ],
-  controllers: [N8nCallbackController, CommentBackfillController],
+  controllers: [
+    N8nCallbackController,
+    CommentBackfillController,
+    LeadFollowUpController,
+  ],
   providers: [
     ...redisProviders,
     PriorityInboxService,
@@ -46,6 +52,7 @@ import { LeadRecoveryService } from './lead-recovery.service';
     BackfillRunStore,
     CommentBackfillService,
     LeadRecoveryService,
+    LeadFollowUpService,
   ],
   exports: [
     PriorityInboxService,

@@ -9,8 +9,7 @@ import {
 import { ConversationsService } from '@app/conversations/conversations.service';
 import { Chat } from '@app/generated/prisma/client';
 import { N8nReplyType } from './inbox.types';
-
-const DM_LIMIT = 2000; // Messenger text limit per message
+import { DM_LIMIT } from './inbox.constants';
 
 @Injectable()
 export class MessageSenderService {
@@ -53,7 +52,14 @@ export class MessageSenderService {
       // paused the conversation after the message was handed over. Nothing is sent then.
       const pausedChat = await this.findPausedChat(req, clientId);
       if (pausedChat) {
-        await this.recordUnanswered(pausedChat.id, messages);
+        // a recovery replays a message that is already stored: recording it again would duplicate it
+        if (req.recovery) {
+          this.logger.log(
+            `Lead recovery reply not sent: conversation ${pausedChat.id} is paused`,
+          );
+        } else {
+          await this.recordUnanswered(pausedChat.id, messages);
+        }
         return;
       }
 
@@ -89,11 +95,18 @@ export class MessageSenderService {
         senderId: req.senderId,
         receiverId: req.accountId,
       });
-      await this.conversations.createMessage({
-        chatId: chat.id,
-        message: messages.map((message) => message.text).join('\n'),
-        reply: replyText,
-      });
+      if (req.recovery) {
+        await this.conversations.createLeadRecoveryReply({
+          chatId: chat.id,
+          reply: replyText,
+        });
+      } else {
+        await this.conversations.createMessage({
+          chatId: chat.id,
+          message: messages.map((message) => message.text).join('\n'),
+          reply: replyText,
+        });
+      }
       this.logger.log(
         `DM sent and recorded for ${req.senderId} (${req.platform})`,
       );

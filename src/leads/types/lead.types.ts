@@ -20,23 +20,44 @@ export interface UpsertLeadResult {
   notifiedNow: boolean;
 }
 
-/** Minimal lead identity needed to replay a stale chat through n8n. */
-export interface StaleLeadCandidate {
-  id: string;
-  clientId: string | null;
-  platform: Lead['platform'] | null;
-  accountId: string | null;
-  senderId: string | null;
-  stage: string | null;
-  phone: string | null;
-  country: string | null;
-  lastIntent: string | null;
-  summary: string | null;
-  notifiedAt: Date | null;
-  updatedAt: Date;
+/**
+ * An unfinished lead (one of phone, country, lastIntent, summary, notifiedAt is null) whose chat's
+ * latest exchange is a customer message, not a follow-up. Identifiers only.
+ */
+export interface FollowUpCandidate {
+  leadId: string;
+  clientId: string;
+  platform: Lead['platform'];
+  accountId: string;
+  senderId: string;
+  chatId: string;
+  /** The chat's latest exchange: the customer's last message. */
+  exchangeId: string;
+  lastMessageAt: Date;
 }
 
-export interface StaleLeadCursor {
-  id: string;
-  updatedAt: Date;
+/** Keyset position: candidates are ordered by (lastMessageAt, leadId). */
+export interface FollowUpCursor {
+  leadId: string;
+  lastMessageAt: Date;
+}
+
+/** Candidates whose latest exchange was created in (oldest, newest]. */
+export interface FollowUpWindow {
+  oldest: Date;
+  newest: Date;
+}
+
+/** One page of the dashboard list. `clientId` limits it to one client. */
+export interface FollowUpPageQuery {
+  clientId?: string;
+  skip: number;
+  take: number;
+  /** By the customer's last message; ties by lead id. */
+  orderDir: 'asc' | 'desc';
+}
+
+export interface FollowUpPage {
+  rows: FollowUpCandidate[];
+  total: number;
 }
