@@ -32,7 +32,8 @@ describe('LeadsService', () => {
   let repo: {
     findByKey: jest.Mock;
     upsert: jest.Mock;
-    findStale: jest.Mock;
+    findRecoveryCandidates: jest.Mock;
+    findFollowUpCandidates: jest.Mock;
     purgeBefore: jest.Mock;
   };
   let clients: { ownsAccount: jest.Mock };
@@ -47,7 +48,8 @@ describe('LeadsService', () => {
     repo = {
       findByKey: jest.fn().mockResolvedValue(null),
       upsert: jest.fn(),
-      findStale: jest.fn(),
+      findRecoveryCandidates: jest.fn(),
+      findFollowUpCandidates: jest.fn(),
       purgeBefore: jest.fn(),
     };
     clients = { ownsAccount: jest.fn().mockResolvedValue(true) };
@@ -196,16 +198,40 @@ describe('LeadsService', () => {
     });
   });
 
+  const window = {
+    oldest: new Date('2026-11-13T00:00:00.000Z'),
+    newest: new Date('2026-11-13T04:00:00.000Z'),
+  };
+
   it('delegates recovery scans to the repository', async () => {
-    const cutoff = new Date('2026-11-13T00:00:00.000Z');
-    const cursor = { id: 'lead-0', updatedAt: cutoff };
-    const candidates = [{ id: 'lead-1' }];
-    repo.findStale.mockResolvedValue(candidates);
+    const cursor = { leadId: 'lead-0', lastMessageAt: window.oldest };
+    const candidates = [{ leadId: 'lead-1' }];
+    repo.findRecoveryCandidates.mockResolvedValue(candidates);
 
     await expect(
-      service.findStaleForRecovery(cutoff, cursor, 100),
+      service.findRecoveryCandidates(window, cursor, 100),
     ).resolves.toBe(candidates);
-    expect(repo.findStale).toHaveBeenCalledWith(cutoff, cursor, 100);
+    expect(repo.findRecoveryCandidates).toHaveBeenCalledWith(
+      window,
+      cursor,
+      100,
+    );
+  });
+
+  it('delegates the follow-up list to the repository', async () => {
+    const page = { rows: [], total: 0 };
+    repo.findFollowUpCandidates.mockResolvedValue(page);
+    const paging = {
+      clientId: 'client-1',
+      skip: 20,
+      take: 20,
+      orderDir: 'asc' as const,
+    };
+
+    await expect(service.findFollowUpCandidates(window, paging)).resolves.toBe(
+      page,
+    );
+    expect(repo.findFollowUpCandidates).toHaveBeenCalledWith(window, paging);
   });
 
   it('deletes old leads through the repository (retention)', async () => {

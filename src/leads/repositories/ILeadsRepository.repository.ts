@@ -1,8 +1,11 @@
 import { LeadKey, LeadWrite } from '../interfaces/lead-write.interface';
 import {
+  FollowUpCandidate,
+  FollowUpCursor,
+  FollowUpPage,
+  FollowUpPageQuery,
+  FollowUpWindow,
   LeadRecord,
-  StaleLeadCandidate,
-  StaleLeadCursor,
   UpsertLeadResult,
 } from '../types/lead.types';
 
@@ -25,12 +28,18 @@ export interface ILeadsRepository {
     claimNotification: boolean,
   ): Promise<UpsertLeadResult>;
 
-  /** Finds stale leads with null recovery fields, in stable keyset order. */
-  findStale(
-    cutoff: Date,
-    cursor: StaleLeadCursor | undefined,
+  /** Follow-up candidates in the window, in stable keyset order (the lead recovery job). */
+  findRecoveryCandidates(
+    window: FollowUpWindow,
+    cursor: FollowUpCursor | undefined,
     take: number,
-  ): Promise<StaleLeadCandidate[]>;
+  ): Promise<FollowUpCandidate[]>;
+
+  /** Follow-up candidates in the window: one page with the total (the dashboard list). */
+  findFollowUpCandidates(
+    window: FollowUpWindow,
+    page: FollowUpPageQuery,
+  ): Promise<FollowUpPage>;
 
   /** Retention: deletes leads not updated since `cutoff`, in batches. Returns how many. */
   purgeBefore(cutoff: Date, batch?: number): Promise<number>;

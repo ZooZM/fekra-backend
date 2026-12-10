@@ -21,6 +21,8 @@ export const ClientRecordSchema = z.object({
   commentReplyConfig: CommentReplyConfigSchema,
   chatWorkflowEndpoint: z.string().nullable(),
   chatSubscribed: z.boolean(),
+  /** The stale lead recovery run replays this client's leads. */
+  leadRecoveryEnabled: z.boolean(),
   /** A Facebook Page token is stored (PUT /clients/:id/access-token). */
   hasAccessToken: z.boolean(),
   /**

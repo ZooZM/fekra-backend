@@ -45,6 +45,7 @@ const ClientFields = z.strictObject({
   commentReplyConfig: CommentReplyConfigSchema.optional(),
   chatWorkflowEndpoint: chatWorkflowEndpoint.nullish(),
   chatSubscribed: z.boolean().optional(),
+  leadRecoveryEnabled: z.boolean().optional(),
 });
 
 // Subscribing needs an endpoint. On an edit the service checks the merged state instead, because

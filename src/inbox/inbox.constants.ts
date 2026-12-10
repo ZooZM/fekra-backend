@@ -9,6 +9,9 @@ export const PENDING_HASH = 'n8n:pending'; // field = request id, value = data
 export const REQ_TTL = 'n8n:ttl:'; // + request id
 export const DEAD_LIST = 'n8n:dead';
 export const LEAD_RECOVERY_LOCK = 'n8n:lead-recovery:lock';
+export const LEAD_RECOVERY_SENT = 'n8n:lead-recovery:sent:'; // + exchange id: replayed once
+/** Messenger text limit per message; longer replies are split. */
+export const DM_LIMIT = 2000;
 export const DM_DATA = 'dmbuf:data:'; // + platform:account:sender
 export const DM_TTL = 'dmbuf:ttl:'; // + platform:account:sender
 

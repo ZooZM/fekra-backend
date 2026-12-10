@@ -5,33 +5,54 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { Platform as DbPlatform } from '@app/generated/prisma/client';
 import { ClientsService } from '@app/clients/clients.service';
 import { ConversationsService } from '@app/conversations/conversations.service';
 import { LeadsService } from '@app/leads/leads.service';
+import { FollowUpCandidate, FollowUpCursor } from '@app/leads/types/lead.types';
 import {
-  StaleLeadCandidate,
-  StaleLeadCursor,
-} from '@app/leads/types/lead.types';
-import { LEAD_RECOVERY_LOCK, REDIS } from './inbox.constants';
+  LEAD_RECOVERY_LOCK,
+  LEAD_RECOVERY_SENT,
+  REDIS,
+} from './inbox.constants';
 import { N8nDeliveryService } from './n8n-delivery.service';
 import { Platform } from './inbox.types';
 
-const LEAD_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
-const RECOVERY_INTERVAL_MS = 2 * 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const RECOVERY_INTERVAL_MS = HOUR_MS;
 const FIRST_RUN_DELAY_MS = 60_000;
 const RECOVERY_PAGE_SIZE = 100;
-const LOCK_TTL_SECONDS = 2 * 24 * 60 * 60;
+/** Released at the end of a run; the TTL only frees the lock after a crash. */
+const LOCK_TTL_SECONDS = 2 * 60 * 60;
+/**
+ * The follow-up is an automated RESPONSE, which Meta accepts only within 24 hours of the
+ * customer's last message (message tags such as HUMAN_AGENT are not for automated messages).
+ * Chats silent for 18 to 22 hours are picked: hourly runs give each one a few chances, and the
+ * 2 hours left cover the workflow and the callback.
+ */
+const SILENCE_MIN_MS = 18 * HOUR_MS;
+const SILENCE_MAX_MS = 22 * HOUR_MS;
+/** Covers the whole window: a customer message is replayed at most once. */
+const SENT_MARKER_TTL_SECONDS = 24 * 60 * 60;
+/** Pause after each queued replay, when LEAD_RECOVERY_SEND_GAP_MS is not set. */
+const DEFAULT_SEND_GAP_MS = 2_000;
+const MAX_SEND_GAP_MS = 60_000;
 
-/** Replays the latest exchange for leads whose data has not changed in 24 hours. */
+/**
+ * Every hour, replays the latest exchange of unfinished leads whose customer has been silent for
+ * 18 to 22 hours, so n8n can send one follow-up inside Meta's 24-hour window.
+ */
 @Injectable()
 export class LeadRecoveryService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LeadRecoveryService.name);
+  private readonly sendGapMs: number;
   private firstRun?: NodeJS.Timeout;
   private interval?: NodeJS.Timeout;
   private running = false;
+  private stopping = false;
 
   constructor(
     @Inject(REDIS) private readonly redis: Redis,
@@ -39,7 +60,22 @@ export class LeadRecoveryService implements OnModuleInit, OnModuleDestroy {
     private readonly clients: ClientsService,
     private readonly conversations: ConversationsService,
     private readonly delivery: N8nDeliveryService,
-  ) {}
+    config: ConfigService,
+  ) {
+    // a bad value fails at boot, not on the first run
+    const raw = config.get<string | number>('LEAD_RECOVERY_SEND_GAP_MS');
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+      this.sendGapMs = DEFAULT_SEND_GAP_MS;
+    } else {
+      const gap = Number(raw);
+      if (!Number.isInteger(gap) || gap < 0 || gap > MAX_SEND_GAP_MS) {
+        throw new Error(
+          `LEAD_RECOVERY_SEND_GAP_MS must be an integer from 0 to ${MAX_SEND_GAP_MS}`,
+        );
+      }
+      this.sendGapMs = gap;
+    }
+  }
 
   onModuleInit(): void {
     this.firstRun = setTimeout(() => void this.runOnce(), FIRST_RUN_DELAY_MS);
@@ -50,6 +86,9 @@ export class LeadRecoveryService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleDestroy(): void {
+    // a run in progress stops before its next replay; the leads it did not reach stay stale
+    // and the next run picks them up
+    this.stopping = true;
     if (this.firstRun) clearTimeout(this.firstRun);
     if (this.interval) clearInterval(this.interval);
   }
@@ -74,36 +113,45 @@ export class LeadRecoveryService implements OnModuleInit, OnModuleDestroy {
         )) === 'OK';
       if (!lockAcquired) return;
 
-      const cutoff = new Date(now.getTime() - LEAD_STALE_AFTER_MS);
-      let cursor: StaleLeadCursor | undefined;
+      const window = {
+        oldest: new Date(now.getTime() - SILENCE_MAX_MS),
+        newest: new Date(now.getTime() - SILENCE_MIN_MS),
+      };
+      let cursor: FollowUpCursor | undefined;
       for (;;) {
-        const page = await this.leads.findStaleForRecovery(
-          cutoff,
+        if (this.stopping) break;
+        const page = await this.leads.findRecoveryCandidates(
+          window,
           cursor,
           RECOVERY_PAGE_SIZE,
         );
         if (page.length === 0) break;
 
         for (const candidate of page) {
+          if (this.stopping) break;
           try {
-            if (await this.replay(candidate)) queued++;
-            else skipped++;
+            if (await this.replay(candidate, now)) {
+              queued++;
+              // send() hands off without waiting for n8n: without a pause every stale lead
+              // reaches n8n in the same second and the posts time out
+              await this.pause();
+            } else skipped++;
           } catch (err) {
             skipped++;
             this.logger.error(
-              `Lead recovery failed for lead ${candidate.id}: ${(err as Error).message}`,
+              `Lead recovery failed for lead ${candidate.leadId}: ${(err as Error).message}`,
               (err as Error).stack,
             );
           }
         }
 
         const last = page[page.length - 1];
-        cursor = { id: last.id, updatedAt: last.updatedAt };
+        cursor = { leadId: last.leadId, lastMessageAt: last.lastMessageAt };
         if (page.length < RECOVERY_PAGE_SIZE) break;
       }
 
       this.logger.log(
-        `Lead recovery run finished: queued ${queued}, skipped ${skipped} stale leads`,
+        `Lead recovery run finished: queued ${queued}, skipped ${skipped} silent leads`,
       );
     } catch (err) {
       this.logger.error(
@@ -133,26 +181,15 @@ export class LeadRecoveryService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async replay(candidate: StaleLeadCandidate): Promise<boolean> {
-    if (
-      candidate.clientId === null ||
-      candidate.platform === null ||
-      candidate.accountId === null ||
-      candidate.senderId === null
-    ) {
-      return false;
-    }
-    if (
-      candidate.stage !== null &&
-      candidate.phone !== null &&
-      candidate.country !== null &&
-      candidate.lastIntent !== null &&
-      candidate.summary !== null &&
-      candidate.notifiedAt !== null
-    ) {
-      return false;
-    }
+  private pause(): Promise<void> {
+    if (this.sendGapMs === 0) return Promise.resolve();
+    return new Promise((resolve) => setTimeout(resolve, this.sendGapMs));
+  }
 
+  private async replay(
+    candidate: FollowUpCandidate,
+    now: Date,
+  ): Promise<boolean> {
     const route = await this.clients.findChatRouteById(candidate.clientId);
     if (
       !route?.chatSubscribed ||
@@ -169,7 +206,8 @@ export class LeadRecoveryService implements OnModuleInit, OnModuleDestroy {
       !client ||
       client.id !== candidate.clientId ||
       !client.chatSubscribed ||
-      !client.chatWorkflowEndpoint
+      !client.chatWorkflowEndpoint ||
+      !client.leadRecoveryEnabled
     ) {
       return false;
     }
@@ -180,9 +218,32 @@ export class LeadRecoveryService implements OnModuleInit, OnModuleDestroy {
       toInboxPlatform(candidate.platform),
     );
     const latest = exchanges[exchanges.length - 1];
-    if (!latest || !latest.message.trim()) return false;
+    // the chat may have changed since the query: the customer wrote again, or a follow-up was sent
+    if (
+      !latest ||
+      latest.id !== candidate.exchangeId ||
+      latest.isLeadRecovery ||
+      !latest.message.trim()
+    ) {
+      return false;
+    }
+    // the latest exchange holds the customer's last message: past the window Meta refuses the send
+    if (now.getTime() - latest.createdAt.getTime() > SILENCE_MAX_MS) {
+      return false;
+    }
 
-    const requestId = `lead-recovery-${candidate.id}-${latest.id}`;
+    // The recovery row is only stored when n8n calls back, so the next hourly run would see the
+    // same silent chat. The marker makes each customer message replayed once, on any instance.
+    const marked = await this.redis.set(
+      `${LEAD_RECOVERY_SENT}${latest.id}`,
+      '1',
+      'EX',
+      SENT_MARKER_TTL_SECONDS,
+      'NX',
+    );
+    if (marked !== 'OK') return false;
+
+    const requestId = `lead-recovery-${candidate.leadId}-${latest.id}`;
     await this.delivery.send(requestId, {
       kind: 'batch',
       platform: toInboxPlatform(candidate.platform),

@@ -83,6 +83,8 @@ model Client {
   // constraint in the migration).
   chatWorkflowEndpoint String? @map("chat_workflow_endpoint") @db.VarChar(100)
   chatSubscribed       Boolean @default(false) @map("chat_subscribed")
+  // Opt-in: the stale lead recovery run replays this client's leads only when it is true
+  leadRecoveryEnabled  Boolean @default(false) @map("lead_recovery_enabled")
 
   // AI config (validate in NestJS: brandVoice max 400 chars,
   // language one of ENGLISH | ARABIC | ENGLISH_ARABIC)
@@ -333,6 +335,9 @@ model MessageReply {
   reply    String  @db.Text
   // false = the assistant did not answer (the conversation was paused)
   answered Boolean @default(true)
+  // true = a lead recovery follow-up: `message` is empty and `reply` holds the follow-up. A chat
+  // whose latest exchange is one is not recovered again until the customer writes.
+  isLeadRecovery Boolean @default(false) @map("is_lead_recovery")
 
   createdAt DateTime @default(now()) @map("created_at")
 

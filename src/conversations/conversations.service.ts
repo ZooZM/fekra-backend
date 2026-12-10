@@ -15,6 +15,8 @@ import {
   QueryChatInput,
 } from './schemas/chat.schema';
 import {
+  CreateLeadRecoveryReplyInput,
+  CreateLeadRecoveryReplySchema,
   CreateMessageReplyInput,
   CreateMessageReplySchema,
   CreateUnansweredMessageInput,
@@ -173,6 +175,14 @@ export class ConversationsService {
   ): Promise<MessageReply> {
     return this.repo.createUnansweredMessage(
       CreateUnansweredMessageSchema.parse(input),
+    );
+  }
+
+  createLeadRecoveryReply(
+    input: CreateLeadRecoveryReplyInput,
+  ): Promise<MessageReply> {
+    return this.repo.createLeadRecoveryReply(
+      CreateLeadRecoveryReplySchema.parse(input),
     );
   }
 

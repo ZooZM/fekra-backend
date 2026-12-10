@@ -12,6 +12,7 @@ import {
 } from '@app/common/helpers/pagination.helper';
 import { FindOrCreateChatInput, QueryChatInput } from '../schemas/chat.schema';
 import {
+  CreateLeadRecoveryReplyInput,
   CreateMessageReplyInput,
   CreateUnansweredMessageInput,
   QueryMessageReplyInput,
@@ -217,6 +218,19 @@ export class ConversationsRepository implements IConversationsRepository {
         message: data.message,
         reply: '',
         answered: false,
+      },
+    });
+  }
+
+  createLeadRecoveryReply(
+    data: CreateLeadRecoveryReplyInput,
+  ): Promise<MessageReply> {
+    return this.prisma.messageReply.create({
+      data: {
+        chatId: data.chatId,
+        message: '',
+        reply: data.reply,
+        isLeadRecovery: true,
       },
     });
   }

@@ -2,6 +2,7 @@ import { PaginatedResult } from '@app/common/helpers/pagination.helper';
 import { Chat, MessageReply } from '@app/generated/prisma/client';
 import { FindOrCreateChatInput, QueryChatInput } from '../schemas/chat.schema';
 import {
+  CreateLeadRecoveryReplyInput,
   CreateMessageReplyInput,
   CreateUnansweredMessageInput,
   QueryMessageReplyInput,
@@ -51,6 +52,10 @@ export interface IConversationsRepository {
   /** A customer message the assistant did not answer: reply '' and answered = false. */
   createUnansweredMessage(
     data: CreateUnansweredMessageInput,
+  ): Promise<MessageReply>;
+  /** A lead recovery follow-up that was sent: message '' and isLeadRecovery = true. */
+  createLeadRecoveryReply(
+    data: CreateLeadRecoveryReplyInput,
   ): Promise<MessageReply>;
   /** Sets the pause and records a PAUSED event in one transaction. `until` null = until resumed. */
   pause(

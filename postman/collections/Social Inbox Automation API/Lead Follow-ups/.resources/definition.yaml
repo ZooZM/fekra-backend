@@ -1,0 +1,8 @@
+$kind: collection
+description: |-
+  Follow-ups a person sends from the dashboard to customers who went quiet 24 hours to 7 days ago (the n8n recovery job handles 18-22 hours on its own).
+
+  They go out with Meta's `HUMAN_AGENT` message tag, which Meta allows only for messages a person sends: one chat per request, after the agent confirms it. Never call the send in a loop. The Meta app needs the Human Agent permission.
+
+  Needs a JWT with the `ADMIN` or `CLIENT` role (a CLIENT user only sees and sends on their own client's chats, others answer `404`).
+order: 7650

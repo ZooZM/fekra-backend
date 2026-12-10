@@ -1,0 +1,36 @@
+$kind: http-request
+description: |-
+  Sends one follow-up the agent confirmed, with Meta's `HUMAN_AGENT` tag, and stores it as an exchange with an empty `message` and `isLeadRecovery: true`. Until the customer writes again, the chat leaves the list and the n8n job skips it. **Requires:** `ADMIN` or `CLIENT` role (a CLIENT user only on their own client's chats).
+
+  **Body:** `{ "text": "..." }`, 1 to 2000 characters after trimming (one message).
+
+  One chat per request: `HUMAN_AGENT` is only for messages a person sends. Do not call this in a loop.
+
+  **Responses**
+  - `201` the stored exchange.
+  - `403` `FORBIDDEN` for a user with no client.
+  - `404` `NOT_FOUND` unknown conversation, or another client's.
+  - `409` `FOLLOW_UP_ALREADY_SENT` (the latest exchange is a follow-up), `FOLLOW_UP_WINDOW_CLOSED` (the customer last wrote more than 7 days ago, less 1 hour) or `CLIENT_TOKEN_MISSING`.
+  - `422` `INPUT_VALIDATION_ERROR` for a bad chat id or text.
+  - `503` `FOLLOW_UP_SEND_FAILED` Meta refused or did not answer; nothing is stored.
+url: "{{baseUrl}}/lead-follow-ups/:chatId"
+method: POST
+headers:
+  Content-Type: application/json
+pathVariables:
+  chatId: "{{followUpChatId}}"
+body:
+  type: json
+  content: |-
+    {
+      "text": "{{followUpText}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is one of [201, 403, 404, 409, 422, 503]', () => pm.expect([201, 403, 404, 409, 422, 503]).to.include(pm.response.code));
+      if (pm.response.code === 201) {
+        pm.test('Stored as a follow-up', () => pm.expect(pm.response.json().isLeadRecovery).to.eql(true));
+      }
+    language: text/javascript
+order: 2000

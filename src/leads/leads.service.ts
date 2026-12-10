@@ -8,9 +8,12 @@ import {
 } from './repositories/ILeadsRepository.repository';
 import { LeadContextQuery, UpsertLeadInput } from './schemas/lead.schema';
 import {
+  FollowUpCandidate,
+  FollowUpCursor,
+  FollowUpPage,
+  FollowUpPageQuery,
+  FollowUpWindow,
   LeadContext,
-  StaleLeadCandidate,
-  StaleLeadCursor,
   UpsertLeadResult,
 } from './types/lead.types';
 import { LeadKey } from './interfaces/lead-write.interface';
@@ -85,12 +88,20 @@ export class LeadsService {
   }
 
   /** Used by the scheduled recovery job; candidates contain only routing identifiers. */
-  findStaleForRecovery(
-    cutoff: Date,
-    cursor: StaleLeadCursor | undefined,
+  findRecoveryCandidates(
+    window: FollowUpWindow,
+    cursor: FollowUpCursor | undefined,
     take: number,
-  ): Promise<StaleLeadCandidate[]> {
-    return this.repo.findStale(cutoff, cursor, take);
+  ): Promise<FollowUpCandidate[]> {
+    return this.repo.findRecoveryCandidates(window, cursor, take);
+  }
+
+  /** Used by the dashboard follow-up list. The caller has already scoped `clientId`. */
+  findFollowUpCandidates(
+    window: FollowUpWindow,
+    page: FollowUpPageQuery,
+  ): Promise<FollowUpPage> {
+    return this.repo.findFollowUpCandidates(window, page);
   }
 
   private async assertOwnsAccount(scope: Scope): Promise<void> {
